@@ -91,6 +91,27 @@ object ImageLoader {
             }
         }
 
+        /**
+         * Renders one small part of a page ([left], [top], [width], [height] in PDF units from the
+         * top left) into a [side] × [side] picture, as RGB pixels. Used to copy chart symbols.
+         */
+        @Synchronized
+        fun renderRegion(index: Int, left: Float, top: Float, width: Float, height: Float, side: Int): IntArray {
+            renderer.openPage(index).use { page ->
+                val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                val m = android.graphics.Matrix()
+                m.setTranslate(-left, -top)
+                m.postScale(side / width, side / height)
+                page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val px = IntArray(side * side)
+                bmp.getPixels(px, 0, side, 0, 0, side, side)
+                bmp.recycle()
+                for (i in px.indices) px[i] = px[i] and 0xFFFFFF
+                return px
+            }
+        }
+
         override fun close() {
             runCatching { renderer.close() }
             runCatching { fd.close() }

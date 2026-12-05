@@ -20,6 +20,12 @@ data class PaletteEntry(
     val thread: ThreadColor,
     val symbol: String,
     val strands: Int = 2,
+    /**
+     * The symbol exactly as printed on the designer's chart, as a small greyscale picture
+     * (see [io.github.nitrean.stitchyaid.core.model.SymbolMask]); empty when the chart had none.
+     * [symbol] is then only used where a picture can't be shown.
+     */
+    val symbolMask: String = "",
 )
 
 /** Which part of a cell a fractional stitch covers. */

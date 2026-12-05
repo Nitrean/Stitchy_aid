@@ -39,17 +39,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.ZoomIn
-import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -60,12 +54,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -93,7 +86,6 @@ import io.github.nitrean.stitchyaid.core.progress.ColorProgress
 import io.github.nitrean.stitchyaid.core.threads.SkeinCalculator
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.ChartSession
-import io.github.nitrean.stitchyaid.ui.MarkMode
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import java.text.NumberFormat
@@ -197,20 +189,34 @@ private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modif
         ControlButton("Panel", if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
         ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.undo() }
         ControlButton("Full", Icons.Filled.Fullscreen, Modifier.fillMaxWidth()) { session.fullScreen = true }
-        MarkModeButton(session, Modifier.fillMaxWidth())
         AreaButton(vm, session, Modifier.fillMaxWidth())
-        TurnButton(vm, session, Modifier.fillMaxWidth())
         LockButton(session, Modifier.fillMaxWidth(), short = true)
     }
 }
 
 @Composable
 private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
+    // A short buzz when a mark takes, as with a real click; a longer one for a long press.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val buzz: (Boolean) -> Unit = { long ->
+        if (vm.settings.vibrate) haptics.performHapticFeedback(
+            if (long) androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress else androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+        )
+    }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         ChartCanvas(
-            session, viewport, onTap = vm::tapChart, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
-            swipe = session.markMode == MarkMode.SWIPE, onSwipe = vm::swipeCells,
+            session, viewport, onTap = { x, y, r -> if (vm.tapChart(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
+            swipe = true, onSwipe = { cells -> if (vm.swipeCells(cells)) buzz(false) },
+            paperLook = vm.settings.paperLook,
+            onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
         )
+        if (session.rotation != 0f && !session.pickingStart && !session.selectingArea) {
+            // Turned with two fingers: one tap puts it straight again.
+            LabelButton(
+                "Turned ${session.rotation.roundToInt()}° · Straighten", null, { vm.setRotation(0f) }, outlined = false,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 12.dp),
+            )
+        }
         if (session.pickingStart || session.selectingArea) {
             ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         } else if (session.showWelcome) {
@@ -225,7 +231,9 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                 shadowElevation = 4.dp,
             ) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Stitching ${entry.thread.label} only", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+                    @Suppress("UNUSED_VARIABLE") val v = session.version
+                    val left = session.tracker.colorProgress(session.highlight).remaining
+                    Text("${entry.thread.label} only · $left left", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(12.dp))
                     LabelButton("Show all", null, { session.highlight = -1 }, outlined = true)
                 }
@@ -244,7 +252,7 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Welcome back!", style = MaterialTheme.typography.titleLarge)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Swatch(entry.thread.rgb, entry.symbol, 44)
+                Swatch(entry.thread.rgb, entry.symbol, 44, entry.symbolMask)
                 Spacer(Modifier.width(12.dp))
                 Text(
                     "Last time you were stitching ${entry.thread.label} ${entry.thread.name}. Your last stitches have an orange border.",
@@ -258,81 +266,109 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
 
 @Composable
 private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, modifier: Modifier) {
-    // Everything scrolls together except the colour list, which fills what's left.
-    Column(modifier.background(MaterialTheme.colorScheme.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val hideIcon = if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight
-                ControlButton("Hide panel", hideIcon, Modifier.weight(1f)) { session.panelOpen = false }
-                ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
-            }
-            ProgressSummary(session)
-            PlanCard(vm, session, viewport, onViewChanged, openPlan)
-            WorkBy(vm, session)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UndoButton(vm, session, Modifier.weight(1f))
-                MarkModeButton(session, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
-                ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
-                ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TurnButton(vm, session, Modifier.weight(1f))
-                LockButton(session, Modifier.weight(1f), short = true)
-                ControlButton("Threads", Icons.Filled.Inventory2, Modifier.weight(1f)) { vm.openLibrary(session.project.id) }
-            }
-            CurrentColour(session)
-            ColourListHeader(session)
+    Column(
+        modifier.background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val hideIcon = if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight
+            ControlButton("Hide panel", hideIcon, Modifier.weight(1f)) { session.panelOpen = false }
+            ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
-        ColourList(session, Modifier.weight(1f).heightIn(min = 160.dp))
+        ProgressSummary(vm, session)
+        PlanCard(vm, session, viewport, onViewChanged, openPlan)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            UndoButton(vm, session, Modifier.weight(1.4f))
+            AreaButton(vm, session, Modifier.weight(1f))
+            LockButton(session, Modifier.weight(1f), short = true)
+        }
+        FoldOutTabs(vm, session)
+    }
+}
+
+/**
+ * Fold-out tabs: "Work by" and "Colour" are one button each. Tapping one unfolds its choices
+ * underneath; picking a choice folds it away again, so the panel stays short.
+ */
+@Composable
+private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: androidx.compose.ui.unit.Dp = 420.dp) {
+    @Suppress("UNUSED_VARIABLE") val v = session.version
+    var open by remember { mutableStateOf<String?>(null) }
+    val pattern = session.project.pattern
+    val colourText = if (session.highlight >= 0) pattern.palette[session.highlight].thread.label else "All colours"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FoldTab("Work by", session.planSettings.strategy.short, session.planSettings.strategy.icon, open == "work", Modifier.weight(1f)) {
+                open = if (open == "work") null else "work"
+            }
+            FoldTab("Filter by colour", colourText, Icons.Filled.Palette, open == "colour" || session.highlight >= 0, Modifier.weight(1f)) {
+                open = if (open == "colour") null else "colour"
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(open == "work") {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(12.dp)) { WorkBy(vm, session, showTitle = false, onChosen = { open = null }) }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(open == "colour") {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (session.highlight >= 0) {
+                        LabelButton("Show all colours", null, { session.highlight = -1; open = null }, outlined = true)
+                    }
+                    ColourListHeader(session)
+                    ColourList(session, Modifier.heightIn(max = listHeight)) { open = null }
+                    LabelButton("Thread list", Icons.Filled.Inventory2, { open = null; vm.openLibrary(session.project.id) }, outlined = true)
+                }
+            }
+        }
+        if (open == null && session.highlight >= 0) CurrentColour(session)
+    }
+}
+
+/** One fold-out tab button: what it is, the current choice in big letters, and an arrow. */
+@Composable
+private fun FoldTab(title: String, value: String, icon: ImageVector, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val open = active
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 72.dp),
+        shape = MaterialTheme.shapes.medium,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        colors = if (open) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        else ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit) {
-    var showColours by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProgressSummary(session, compact = true)
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ProgressSummary(vm, session, compact = true)
         CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndoButton(vm, session, Modifier.weight(1.3f))
-            MarkModeButton(session, Modifier.weight(1f))
-            ControlButton("Colours", Icons.Filled.Palette, Modifier.weight(1f)) { showColours = true }
+            UndoButton(vm, session, Modifier.weight(1.4f))
             AreaButton(vm, session, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
-            ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
-            ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
-            TurnButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
             ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
-    }
-    if (showColours) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showColours = false }, sheetState = sheetState) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Colours", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    LabelButton("Close", null, { showColours = false }, outlined = true)
-                }
-                Spacer(Modifier.height(12.dp))
-                CurrentColour(session)
-                ColourListHeader(session)
-                ColourList(session, Modifier.heightIn(max = 520.dp)) { showColours = false }
-                Spacer(Modifier.height(12.dp))
-                LabelButton("Thread list", Icons.Filled.Inventory2, { showColours = false; vm.openLibrary(session.project.id) }, outlined = true)
-            }
-        }
+        FoldOutTabs(vm, session, listHeight = 300.dp)
     }
 }
 
 @Composable
-private fun ProgressSummary(session: ChartSession, compact: Boolean = false) {
+private fun ProgressSummary(vm: AppViewModel, session: ChartSession, compact: Boolean = false) {
     @Suppress("UNUSED_VARIABLE") val v = session.version // redraw on change
     val t = session.tracker
     val nf = NumberFormat.getIntegerInstance()
@@ -344,11 +380,14 @@ private fun ProgressSummary(session: ChartSession, compact: Boolean = false) {
             else "${nf.format(t.doneStitches)} of ${nf.format(t.totalStitches)} stitches done ($percent%)",
             style = MaterialTheme.typography.bodyMedium,
         )
-        val thisSession = t.doneStitches - session.startDone
+        // Stitches done today (since the end of yesterday), as stitchers count them.
+        val thisSession = t.doneStitches - io.github.nitrean.stitchyaid.core.progress.History.doneBy(
+            session.project.history, io.github.nitrean.stitchyaid.ui.common.ProjectInfo.today() - 1,
+        ).let { if (session.project.history.isEmpty()) session.startDone else it }
         val coloursLeft = t.colorProgress().count { it.total > 0 && !it.isFinished }
         Text(
             if (compact) "${if (thisSession > 0) "+$thisSession today · " else ""}$coloursLeft colours to go"
-            else "${nf.format(t.totalStitches - t.doneStitches)} to go · $coloursLeft colours left" + if (thisSession != 0) " · ${if (thisSession > 0) "+" else ""}$thisSession this time" else "",
+            else "${nf.format(t.totalStitches - t.doneStitches)} to go · $coloursLeft colours left" + if (thisSession != 0)  " · ${if (thisSession > 0) "+" else ""}$thisSession today" else "",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -444,7 +483,7 @@ private fun ColourRow(session: ChartSession, cp: ColorProgress, selected: Boolea
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Swatch(entry.thread.rgb, entry.symbol, 48)
+        Swatch(entry.thread.rgb, entry.symbol, 48, entry.symbolMask)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("${entry.thread.label}  ${entry.thread.name}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2)
@@ -458,8 +497,16 @@ private fun ColourRow(session: ChartSession, cp: ColorProgress, selected: Boolea
 
 /** A colour square with the chart symbol on it, as it appears on the chart. */
 @Composable
-fun Swatch(rgb: Int, symbol: String, sizeDp: Int) {
+fun Swatch(rgb: Int, symbol: String, sizeDp: Int, mask: String = "") {
     val dark = ColorMath.luminance(rgb) < 0.35
+    val ink = if (dark) Color.White else Color.Black
+    // The designer's own symbol when it was copied from the chart, so the key matches the paper.
+    val picture = androidx.compose.runtime.remember(mask) {
+        io.github.nitrean.stitchyaid.core.model.SymbolMask.decode(mask)?.let { bytes ->
+            val n = io.github.nitrean.stitchyaid.core.model.SymbolMask.SIZE
+            android.graphics.Bitmap.createBitmap(IntArray(n * n) { (bytes[it].toInt() and 0xFF) shl 24 }, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+    }
     Box(
         Modifier
             .size(sizeDp.dp)
@@ -467,7 +514,16 @@ fun Swatch(rgb: Int, symbol: String, sizeDp: Int) {
             .border(1.5.dp, Color(0xFF333333), RoundedCornerShape(8.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(symbol, color = if (dark) Color.White else Color.Black, fontSize = (sizeDp * 0.5f).sp, fontWeight = FontWeight.Bold)
+        if (picture != null) {
+            androidx.compose.foundation.Image(
+                picture,
+                contentDescription = "Symbol $symbol",
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(ink),
+                modifier = Modifier.size((sizeDp * 0.8f).dp),
+            )
+        } else {
+            Text(symbol, color = ink, fontSize = (sizeDp * 0.5f).sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -493,7 +549,7 @@ private fun CurrentColour(session: ChartSession) {
             if (c >= 0) {
                 val entry = pattern.palette[c]
                 val cp = session.tracker.colorProgress(c)
-                Swatch(entry.thread.rgb, entry.symbol, 52)
+                Swatch(entry.thread.rgb, entry.symbol, 52, entry.symbolMask)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Stitching ${entry.thread.label}", style = MaterialTheme.typography.titleMedium)
@@ -527,42 +583,6 @@ private fun ColourListHeader(session: ChartSession) {
             Spacer(Modifier.width(8.dp))
             Switch(checked = session.hideFinished, onCheckedChange = { session.hideFinished = it })
         }
-    }
-}
-
-/** Cycles how marking works: one stitch per tap, swipe along a row, or a whole same-colour patch per tap. */
-@Composable
-private fun MarkModeButton(session: ChartSession, modifier: Modifier) {
-    val mode = session.markMode
-    ControlButton(
-        text = when (mode) { MarkMode.ONE -> "One"; MarkMode.SWIPE -> "Swipe"; MarkMode.AREA -> "Patch" },
-        icon = when (mode) { MarkMode.ONE -> Icons.Filled.TouchApp; MarkMode.SWIPE -> Icons.Filled.Swipe; MarkMode.AREA -> Icons.Filled.FormatColorFill },
-        modifier = modifier.semantics {
-            contentDescription = when (mode) {
-                MarkMode.ONE -> "Each tap marks one stitch. Tap to swipe along rows instead."
-                MarkMode.SWIPE -> "Swipe with one finger to mark stitches; move the chart with two fingers. Tap to mark whole patches instead."
-                MarkMode.AREA -> "Each tap marks a whole patch of one colour. Tap to mark one stitch at a time."
-            }
-        },
-        highlighted = mode != MarkMode.ONE,
-    ) {
-        session.markMode = when (mode) { MarkMode.ONE -> MarkMode.SWIPE; MarkMode.SWIPE -> MarkMode.AREA; MarkMode.AREA -> MarkMode.ONE }
-    }
-}
-
-/** Turns the chart a quarter turn; a long twist with two fingers turns it freely. */
-@Composable
-private fun TurnButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
-    val r = session.rotation
-    val straight = r == 0f
-    ControlButton(
-        text = if (straight) "Turn" else "${r.roundToInt()}°",
-        icon = Icons.Filled.RotateRight,
-        modifier = modifier.semantics { contentDescription = "Turn the chart a quarter turn" },
-        highlighted = !straight,
-    ) {
-        val next = if (r % 90f != 0f) 0f else r + 90f
-        vm.setRotation(if (next >= 360f) 0f else next)
     }
 }
 

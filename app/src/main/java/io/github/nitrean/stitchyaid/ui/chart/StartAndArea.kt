@@ -233,10 +233,10 @@ fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
 /** In the side panel: choose row, column, block, colour or patch, where to start, and the working area. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-fun WorkBy(vm: AppViewModel, session: ChartSession) {
+fun WorkBy(vm: AppViewModel, session: ChartSession, showTitle: Boolean = true, onChosen: () -> Unit = {}) {
     val s = session.planSettings
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Work by", style = MaterialTheme.typography.titleSmall)
+        if (showTitle) Text("Work by", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (st in PlanStrategy.entries) {
                 FilterChip(
@@ -244,6 +244,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession) {
                     onClick = {
                         vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
                         vm.settings.changeDefaultStrategy(st)
+                        onChosen()
                     },
                     label = { Text(st.short, style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(st.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
@@ -261,7 +262,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.cancelChartTool(); session.pickingStart = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+            OutlinedButton(onClick = { vm.cancelChartTool(); session.pickingStart = true; onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                 Text("Pick start", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             if (s.hasArea) {
@@ -269,7 +270,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession) {
                     Text("Whole pattern", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             } else {
-                OutlinedButton(onClick = vm::startAreaSelection, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                OutlinedButton(onClick = { vm.startAreaSelection(); onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                     Text("Working area", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
@@ -314,7 +315,7 @@ fun AreaThreads(vm: AppViewModel, session: ChartSession) {
                             )
                         }
                     },
-                    leadingIcon = { Swatch(entry.thread.rgb, entry.symbol, 28) },
+                    leadingIcon = { Swatch(entry.thread.rgb, entry.symbol, 28, entry.symbolMask) },
                     modifier = Modifier.heightIn(min = 56.dp),
                 )
             }

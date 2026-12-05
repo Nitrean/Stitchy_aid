@@ -5,15 +5,24 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.4
+
+- **The designer's own symbols.** When a pattern comes from a PDF, each symbol is copied from the printed chart (from three squares, checked against each other), so the screen and the key show exactly the symbols on the paper.
+- **Marking is one gesture.** Tap a stitch to mark it, or swipe with one finger to mark every stitch along the way. Two fingers move, zoom and turn the chart. One Undo takes back a whole swipe.
+- **Feedback stitchers know.** Done stitches fill with their thread colour so the chart looks like the fabric. A long press on a stitch shows that colour alone: its stitches stand out, the rest fades, with the stitches left shown. A short buzz confirms each mark (can be turned off). "Today" counts the stitches done today. In Settings, "Chart like the printed page" shows stitches still to do as black symbols on white.
+- **The weekly bar chart** appears in the project view once you have stitched on at least 3 days. Total progress and the figures show from the start.
+- **No stitch-along parts.** A project holds the whole pattern from the start.
+- **Stitching goal per day, week or month.** Type any number, use −100, −10, +10, +100, or tap 25 up to 1,000 and 5,000.
+- **Deleting is for good.** There is no Bin any more: Delete pattern asks once, then removes the pattern and its progress.
+- **Tidier stitching panel.** "Work by" and "Filter by colour" are fold-out tabs: tap one, pick, and it folds away. The zoom and turn buttons are gone (use two fingers); a turn that ends within 20° of straight or sideways snaps straight, and a "Straighten" button appears when the chart is turned.
+
 ## Version 1.3
 
 - **Designer PDFs read exactly.** Needlework reads the chart from what the PDF draws (squares, symbols, lines and the key), not from a picture of it. Three separate ways of finding the grid have to agree, symbols and colours are checked against each other, and the result is compared with a picture of each page. When they don't agree, or the PDF is only a scan, the picture scanner takes over.
 - **Charts over several pages are joined.** Pages are put together by their printed row and column numbers, and checked against the rows the designer repeats at page edges, so a wrong number is caught.
 - **Parking in your working area.** Mark any working area (one row, one column, a 10 × 10 block or any size; after the first tap there are quick buttons for row, column and 10 × 10). The panel lists the threads in that area with what's left of each, so you can stitch one thread alone. A P flag shows where each thread parks: its next stitch outside the area. "Next area" moves on to the next area of the same size.
 - **Tick off part stitches and backstitch.** Tap a half, quarter or three-quarter stitch, or a backstitch line, to mark it done. Backstitch still to do is dashed; done is solid. Undo works for all of them.
-- **Swipe to mark.** The mark button now cycles One, Swipe and Patch. In Swipe, one finger marks every stitch it passes over (one Undo takes the whole swipe back), and two fingers still move the chart.
 - **Daily goal** in the project view: set how many stitches you'd like to do each day and see today's count and how many days in a row you met it.
-- **Stitch-alongs** in the project view: "Add the next part" adds a new part to the same project. Needlework finds where it joins (or you say below, to the right or on top), reuses threads you already have, and keeps all your progress.
 
 ## Version 1.2
 

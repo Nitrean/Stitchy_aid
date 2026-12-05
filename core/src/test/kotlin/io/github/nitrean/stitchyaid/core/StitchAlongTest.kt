@@ -9,8 +9,6 @@ import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
 import io.github.nitrean.stitchyaid.core.plan.Parking
 import io.github.nitrean.stitchyaid.core.progress.CellSet
-import io.github.nitrean.stitchyaid.core.progress.PartMerger
-import io.github.nitrean.stitchyaid.core.progress.PartPlacement
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.core.progress.StitchHits
 import io.github.nitrean.stitchyaid.core.progress.StitchKind
@@ -79,50 +77,8 @@ class StitchAlongTest {
         assertEquals(11, Parking.spots(p, area) { it == 10 }.first { it.color == 0 }.x)
     }
 
-    @Test fun partBelowJoinsOnRepeatedRowsAndKeepsProgress() {
-        // A striped chart 12 x 10; the new part repeats the last 2 rows, then 8 more.
-        val rnd = java.util.Random(7)
-        val grid = IntArray(12 * 18) { if (rnd.nextInt(3) == 0) 0 else 1 }
-        fun colourAt(x: Int, y: Int) = grid[y * 12 + x]
-        val base = Pattern("t", 12, 10, listOf(red, black), IntArray(120) { colourAt(it % 12, it / 12) })
-        // The part lists threads the other way round, to check they are matched by number.
-        val part = Pattern("t2", 12, 10, listOf(black, red), IntArray(120) { 1 - colourAt(it % 12, it / 12 + 8) })
-        val done = CellSet().also { it.set(5, true); it.set(119, true) }.toWords()
-        val r = PartMerger.add(project(base, done), part, PartPlacement.BELOW, 5)
-        val p = r.project.pattern
-        assertEquals(12, p.width)
-        assertEquals(18, p.height)
-        assertEquals(2, p.palette.size)
-        for (y in 0 until 18) for (x in 0 until 12) assertEquals(colourAt(x, y), p.colorAt(x, y), "($x,$y)")
-        val t = ProgressTracker(r.project)
-        assertTrue(t.isDone(5) && t.isDone(119))
-        assertEquals(2, t.doneStitches)
-        assertTrue(r.how.contains("overlap"), r.how)
-    }
 
-    @Test fun samSizeChartGoesOnTopAndNewThreadsGetSymbols() {
-        val base = Pattern("t", 4, 4, listOf(red), IntArray(16) { if (it < 8) 0 else -1 })
-        val part = Pattern("t", 4, 4, listOf(red, blue), IntArray(16) { if (it < 8) 0 else 1 })
-        val r = PartMerger.add(project(base, CellSet().also { it.set(2, true) }.toWords()), part, PartPlacement.AUTO, 1)
-        val p = r.project.pattern
-        assertEquals(4 to 4, p.width to p.height)
-        assertEquals(2, p.palette.size)
-        assertTrue(p.palette[1].symbol != p.palette[0].symbol)
-        assertEquals(8, r.added)
-        assertTrue(ProgressTracker(r.project).isDone(2))
-    }
 
-    @Test fun partToTheRightWithoutOverlapShiftsNothing() {
-        val base = Pattern("t", 5, 5, listOf(red), IntArray(25) { 0 })
-        val part = Pattern("t", 3, 5, listOf(black), IntArray(15) { 0 })
-        val r = PartMerger.add(project(base, CellSet().also { it.set(24, true) }.toWords()), part, PartPlacement.RIGHT, 1)
-        val p = r.project.pattern
-        assertEquals(8, p.width)
-        assertNotNull(p.palette.getOrNull(1))
-        assertEquals(1, p.colorAt(6, 2))
-        // Cell (4,4) was index 24; it is now 4*8+4.
-        assertTrue(ProgressTracker(r.project).isDone(36))
-    }
 
     @Test fun dailyGoalStreak() {
         var h = emptyList<io.github.nitrean.stitchyaid.core.model.DayProgress>()
@@ -132,5 +88,42 @@ class StitchAlongTest {
         assertEquals(3, H.goalStreak(h, 13, 50)) // Today (10) isn't there yet; days 10 to 12 count.
         assertEquals(1, H.goalStreak(h, 12, 60))
         assertEquals(0, H.goalStreak(h, 13, 0))
+        // Day 4 (5 Jan 1970) was a Monday; day 31 is 1 February.
+        assertEquals(4, H.periodStart(10, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK))
+        assertEquals(31, H.periodStart(40, io.github.nitrean.stitchyaid.core.model.GoalPeriod.MONTH))
+        assertEquals(120, H.doneInPeriod(h, 13, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK)) // Week starts Monday, day 11.
+        var w = emptyList<io.github.nitrean.stitchyaid.core.model.DayProgress>()
+        w = H.record(w, 5, 300); w = H.record(w, 12, 600); w = H.record(w, 19, 650)
+        assertEquals(2, H.goalStreak(w, 19, 300, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK)) // This week (50) not yet; the two before count.
+        assertEquals(650, H.doneInPeriod(w, 19, io.github.nitrean.stitchyaid.core.model.GoalPeriod.MONTH))
+    }
+}
+
+class SymbolMaskTest {
+    /** A 48 px square: grey grid line round the edge, coloured fill, and a black "X" (or a stray dot). */
+    private fun square(fill: Int, stray: Boolean = false): IntArray {
+        val n = 48
+        return IntArray(n * n) { i ->
+            val x = i % n; val y = i / n
+            when {
+                x == 0 || y == 0 || x == n - 1 || y == n - 1 -> 0x808080
+                x in 10..37 && (kotlin.math.abs(x - y) <= 2 || kotlin.math.abs(x - (n - 1 - y)) <= 2) -> 0x000000
+                stray && x in 30..36 && y in 6..10 -> 0x000000
+                else -> fill
+            }
+        }
+    }
+
+    @kotlin.test.Test fun copiesTheSymbolAndIgnoresStrays() {
+        val io = io.github.nitrean.stitchyaid.core.model.SymbolMask
+        val clean = io.fromSquare(square(0xF4C430), 48)!!
+        // Centre is ink, a corner is empty: an X.
+        kotlin.test.assertTrue((clean[20 * 40 + 20].toInt() and 0xFF) > 200)
+        kotlin.test.assertTrue((clean[2 * 40 + 20].toInt() and 0xFF) < 50)
+        // Same symbol on another colour, plus one sample with a stray mark: the result matches the clean one.
+        val merged = io.fromSquares(listOf(square(0x3366CC), square(0xF4C430, stray = true), square(0xFFFFFF)), 48)!!
+        kotlin.test.assertTrue(io.similarity(clean, merged) > 0.95)
+        kotlin.test.assertEquals(null, io.fromSquare(IntArray(48 * 48) { 0xFFFFFF }, 48))
+        kotlin.test.assertTrue(io.decode(io.encode(clean))!!.contentEquals(clean))
     }
 }

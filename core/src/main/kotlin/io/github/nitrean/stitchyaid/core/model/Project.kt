@@ -27,10 +27,9 @@ data class Project(
     val plan: io.github.nitrean.stitchyaid.core.plan.PlanSettings = io.github.nitrean.stitchyaid.core.plan.PlanSettings(),
     /** Stitches done by the end of each day something was stitched, oldest first: for progress over the weeks. */
     val history: List<DayProgress> = emptyList(),
-    /** Stitches the stitcher wants to do each day; 0 means no goal. */
+    /** Stitches the stitcher wants to do each [goalPeriod]; 0 means no goal. */
     val dailyGoal: Int = 0,
-    /** Stitch-along parts added to this project after the first, oldest first. */
-    val parts: List<PartInfo> = emptyList(),
+    val goalPeriod: GoalPeriod = GoalPeriod.DAY,
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -51,6 +50,11 @@ data class ViewState(
 @Serializable
 data class DayProgress(val day: Long, val done: Int)
 
-/** One stitch-along part added to a project: its file name, when it was added, and where it went. */
+
+/** The stretch of time a stitching goal covers. Weeks start on Monday; months on the 1st. */
 @Serializable
-data class PartInfo(val name: String, val addedAt: Long, val how: String)
+enum class GoalPeriod(val label: String, val each: String, val now: String) {
+    DAY("Per day", "a day", "Today"),
+    WEEK("Per week", "a week", "This week"),
+    MONTH("Per month", "a month", "This month"),
+}

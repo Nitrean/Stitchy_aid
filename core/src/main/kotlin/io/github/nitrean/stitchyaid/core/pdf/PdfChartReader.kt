@@ -56,7 +56,16 @@ class PdfReadReport(
     private fun pct(a: Int, b: Int) = "${if (b == 0) 100 else a * 100 / b}%"
 }
 
-class PdfReadResult(val pattern: Pattern, val report: PdfReadReport, val pieces: List<PagePiece>)
+class PdfReadResult(
+    val pattern: Pattern,
+    val report: PdfReadReport,
+    val pieces: List<PagePiece>,
+    /** For each palette colour, up to three squares on the pages where its printed symbol can be copied from. */
+    val symbolSamples: Map<Int, List<SymbolSample>> = emptyMap(),
+)
+
+/** One chart square on a page, in PDF units from the top left, to copy its printed symbol from. */
+data class SymbolSample(val page: Int, val left: Float, val top: Float, val width: Float, val height: Float)
 
 /**
  * Reads a designer's PDF pattern exactly, from what the PDF draws (squares, symbols, lines and
@@ -159,7 +168,22 @@ object PdfChartReader {
             symbolColourMismatches = pieces.sumOf { it.mismatches },
             join = join,
         )
-        return PdfReadResult(pattern, report, pieces)
+        // Where each colour's printed symbol can be copied from: full squares drawn with a symbol.
+        val samples = HashMap<Int, MutableList<SymbolSample>>()
+        for (pl in join.placements) {
+            val pc = pl.piece
+            for (y in 0 until pc.rows) for (x in 0 until pc.cols) {
+                val id = pc.ids[y * pc.cols + x] ?: continue
+                val c = canonical(id)
+                if (!(c.startsWith("g:") || c.startsWith("p:"))) continue
+                val index = paletteIndex[threadOf[c]?.code ?: continue] ?: continue
+                val list = samples.getOrPut(index) { ArrayList() }
+                if (list.size >= 3) continue
+                val g = pc.grid
+                list += SymbolSample(pc.page, g.x0 + x * g.pitchX, g.y0 + y * g.pitchY, g.pitchX, g.pitchY)
+            }
+        }
+        return PdfReadResult(pattern, report, pieces, samples)
     }
 
     /**
