@@ -33,7 +33,7 @@ fun DemosScreen(vm: AppViewModel) {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Patterns that come with Needlework, free to stitch. Tap one to add it to your patterns.",
+                    "Tap one to add it.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

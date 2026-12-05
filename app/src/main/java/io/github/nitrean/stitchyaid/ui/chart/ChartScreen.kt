@@ -255,7 +255,7 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
                 Swatch(entry.thread.rgb, entry.symbol, 44, entry.symbolMask)
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    "Last time you were stitching ${entry.thread.label} ${entry.thread.name}. Your last stitches have an orange border.",
+                    "Last colour: ${entry.thread.label} ${entry.thread.name}. Last stitches: orange border.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
@@ -563,7 +563,7 @@ private fun CurrentColour(session: ChartSession) {
                 Icon(Icons.Filled.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    "Pick a colour below to work with it alone. The others fade, and only it can be marked.",
+                    "Tap a colour to stitch it alone.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }

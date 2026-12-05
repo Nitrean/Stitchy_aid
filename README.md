@@ -5,6 +5,11 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.5
+
+- **Folds everywhere.** Settings, the project page, the thread reminder and the stitching plan are now folds: one row each with an icon and the current choice. Tap to unfold the buttons, pick, and it folds away again.
+- **Less text.** Explanations were cut down to a few words, with icons doing more of the work. Add new shows two big tiles: File and Scan.
+
 ## Version 1.4
 
 - **The designer's own symbols.** When a pattern comes from a PDF, each symbol is copied from the printed chart (from three squares, checked against each other), so the screen and the key show exactly the symbols on the paper.

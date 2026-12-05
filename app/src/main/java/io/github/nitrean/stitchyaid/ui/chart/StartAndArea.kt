@@ -93,19 +93,13 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Let's get started", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            Text(
-                "Choose how you like to stitch. Needlework shows you what to do next, and you can change this at any time.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text("How would you like to stitch?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Work by", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 3) {
                 for (st in PlanStrategy.entries) {
-                    Choice(st.label, st.help, st.icon, selected = strategy == st, modifier = Modifier.weight(1f).widthIn(min = 200.dp)) { strategy = st }
+                    Choice(st.label, null, st.icon, selected = strategy == st, modifier = Modifier.weight(1f).widthIn(min = 150.dp)) { strategy = st }
                 }
             }
-            Text("Where would you like to start?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Start", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 StartPicker(start, Modifier.widthIn(max = 320.dp).weight(1f)) { start = it }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -115,7 +109,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
                     ) {
                         Icon(Icons.Filled.TouchApp, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Tap a square on the chart", style = MaterialTheme.typography.labelLarge)
+                        Text("Tap a square", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
                         onClick = { vm.confirmStart(chosen()); vm.startAreaSelection() },
@@ -123,7 +117,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
                     ) {
                         Icon(Icons.Filled.CropFree, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Mark a working area", style = MaterialTheme.typography.labelLarge)
+                        Text("Working area", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -138,18 +132,18 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
 
 /** One big answer to pick. */
 @Composable
-private fun Choice(title: String, text: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun Choice(title: String, text: String?, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.heightIn(min = 120.dp),
+        modifier = modifier.heightIn(min = 96.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -193,9 +187,9 @@ private fun StartSpot(text: String, selected: Boolean, modifier: Modifier, onCli
 @Composable
 fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     val text = when {
-        session.pickingStart -> "Tap the square where you want to start"
-        session.areaCorner < 0 -> "Tap one corner of the area: a line, a column, a 10 × 10 block or any size"
-        else -> "Now tap the opposite corner, or use the row, column or block of that square"
+        session.pickingStart -> "Tap the start square"
+        session.areaCorner < 0 -> "Tap one corner"
+        else -> "Tap the opposite corner"
     }
     Surface(
         color = MaterialTheme.colorScheme.inverseSurface,
@@ -257,7 +251,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession, showTitle: Boolean = true, o
             else -> s.start.label.lowercase()
         }
         Text(
-            "Starting from $startText" + if (s.hasArea) ", inside your working area." else ".",
+            "Start: $startText" + if (s.hasArea) " · in your area" else "",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -289,12 +283,7 @@ fun AreaThreads(vm: AppViewModel, session: ChartSession) {
     val pattern = session.project.pattern
     val parkAt = session.parking.associateBy { it.color }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Threads in this area", style = MaterialTheme.typography.titleSmall)
-        Text(
-            "Tap one to stitch only that thread here. When a thread is done in the area, park it at its P flag: that's its next stitch outside the area.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text("Threads here · P = park", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (ac in session.areaColours) {
                 val entry = pattern.palette[ac.color]
@@ -307,9 +296,9 @@ fun AreaThreads(vm: AppViewModel, session: ChartSession) {
                             Text(entry.thread.label, style = MaterialTheme.typography.labelLarge)
                             Text(
                                 when {
-                                    ac.left == 0 && spot != null -> "Done here · park at row ${spot.y + 1}, col ${spot.x + 1}"
-                                    ac.left == 0 -> "Done here · finish it off"
-                                    else -> "${ac.left} left here"
+                                    ac.left == 0 && spot != null -> "✓ · P row ${spot.y + 1}, col ${spot.x + 1}"
+                                    ac.left == 0 -> "✓"
+                                    else -> "${ac.left} left"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                             )

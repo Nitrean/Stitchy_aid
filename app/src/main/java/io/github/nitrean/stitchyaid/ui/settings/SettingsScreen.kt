@@ -44,11 +44,22 @@ import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.Panel
 import io.github.nitrean.stitchyaid.ui.common.SectionTitle
+import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.common.Fold
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.TouchApp
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import io.github.nitrean.stitchyaid.update.UpdateStatus
 import kotlinx.coroutines.launch
 
-/** Settings: how stitching works, how the app looks, free patterns, updates and about. */
+/** Settings, each group folded away until opened. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun SettingsScreen(vm: AppViewModel) {
@@ -59,59 +70,29 @@ fun SettingsScreen(vm: AppViewModel) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Stitching")
-                Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
-                    SwitchRow("Ask how to stitch a new pattern", "When you start a pattern, choose row, column, block or colour, and where to begin.", s.askHowToStart, s::changeAskHowToStart)
-                    Divider()
-                    SwitchRow("Keep the screen on while stitching", "The screen won't dim or lock while the pattern is open.", s.keepScreenOn, s::changeKeepScreenOn)
-                    Divider()
-                    SwitchRow("Stitching panel on the left", "On a tablet or open foldable. Handy if you hold the needle in your left hand.", s.panelLeft, s::changePanelLeft)
-                    Divider()
-                    SwitchRow("Buzz when a stitch is marked", "A short vibration tells you the mark took, without looking up from your work.", s.vibrate, s::changeVibrate)
-                    Divider()
-                    SwitchRow("Chart like the printed page", "Stitches still to do are white with black symbols, as on paper. Off: pale thread colour behind each symbol.", s.paperLook, s::changePaperLook)
+                Fold("Stitching", Icons.Filled.TouchApp) {
+                    SwitchRow("Ask how to start", Icons.Filled.Flag, s.askHowToStart, s::changeAskHowToStart)
+                    SwitchRow("Keep screen on", Icons.Filled.LightMode, s.keepScreenOn, s::changeKeepScreenOn)
+                    SwitchRow("Buzz on each mark", Icons.Filled.Vibration, s.vibrate, s::changeVibrate)
+                    SwitchRow("Panel on the left", Icons.Filled.VerticalSplit, s.panelLeft, s::changePanelLeft)
                 }
-                Panel(modifier = Modifier.fillMaxWidth()) {
-                    Text("New patterns are stitched", style = MaterialTheme.typography.titleSmall)
-                    Text("Changes whenever you choose another way in a pattern.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.size(10.dp))
+                Fold("New patterns", Icons.Filled.Route, value = s.defaultStrategy.label) { close ->
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (st in PlanStrategy.entries) Chip(st.label, s.defaultStrategy == st) { s.changeDefaultStrategy(st) }
+                        for (st in PlanStrategy.entries) Chip(st.label, s.defaultStrategy == st) { s.changeDefaultStrategy(st); close() }
                     }
                 }
-
-                SectionTitle("Look")
-                Panel(modifier = Modifier.fillMaxWidth()) {
-                    Text("Light or dark", style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.size(10.dp))
+                Fold("Look", Icons.Filled.Palette, value = s.theme.label) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (t in ThemeChoice.entries) Chip(t.label, s.theme == t) { s.changeTheme(t) }
                     }
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        "To make all text bigger, use the phone's own font size setting. Needlework follows it.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    SwitchRow("Chart like the printed page", Icons.Filled.GridOn, s.paperLook, s::changePaperLook)
                 }
-
-                SectionTitle("Patterns")
-                Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
-                    LinkRow("Free patterns", "Patterns that come with Needlework", Icons.Outlined.Spa, vm::openDemos)
+                Fold("Free patterns", Icons.Outlined.Spa) {
+                    LabelButton("Open free patterns", Icons.Outlined.Spa, vm::openDemos, outlined = true)
                 }
-
-                SectionTitle("Updates")
                 UpdatePanel()
-
-                SectionTitle("About")
-                Panel(modifier = Modifier.fillMaxWidth()) {
-                    Text("Needlework", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "A free and open cross stitch helper, made to be easy to read and easy to use. " +
-                            "It is open source under the GNU GPL licence: free to use, share and improve, with no adverts, accounts or subscriptions.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Fold("About", Icons.Filled.Info) {
+                    Text("Needlework · free and open source (GNU GPL) · no adverts, accounts or subscriptions", style = MaterialTheme.typography.bodyMedium)
                 }
                 Spacer(Modifier.size(24.dp))
             }
@@ -133,20 +114,19 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 88.dp)
+            .heightIn(min = 64.dp)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(16.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
         // The row handles the tap, so the switch only shows the state.
         Switch(checked = checked, onCheckedChange = null)
     }
@@ -157,9 +137,9 @@ private fun LinkRow(title: String, text: String, icon: ImageVector, onClick: () 
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 88.dp)
+            .heightIn(min = 72.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
@@ -168,7 +148,6 @@ private fun LinkRow(title: String, text: String, icon: ImageVector, onClick: () 
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(32.dp))
     }
 }
 
@@ -179,12 +158,12 @@ private fun UpdatePanel() {
     val scope = rememberCoroutineScope()
     val installed = remember { runCatching { updater.installedVersion }.getOrDefault(0L) }
     val (title, subtitle) = when (val st = updater.status) {
-        UpdateStatus.Idle -> "Check for updates" to "You have build $installed"
-        UpdateStatus.Checking -> "Checking for updates…" to "You have build $installed"
-        is UpdateStatus.Downloading -> "Downloading build ${st.build}… ${st.percent}%" to "You'll be asked to install it when it's ready"
-        is UpdateStatus.UpToDate -> "You have the newest version" to "Build ${st.build}. Tap to check again."
-        is UpdateStatus.Ready -> "Install update (build ${st.build})" to "Downloaded and ready. Tap to install."
-        UpdateStatus.Failed -> "Couldn't check for updates" to "Check the internet connection, then tap to try again"
+        UpdateStatus.Idle -> "Check for updates" to "Build $installed"
+        UpdateStatus.Checking -> "Checking…" to "Build $installed"
+        is UpdateStatus.Downloading -> "Downloading… ${st.percent}%" to "Build ${st.build}"
+        is UpdateStatus.UpToDate -> "Up to date" to "Build ${st.build}"
+        is UpdateStatus.Ready -> "Install update" to "Build ${st.build}"
+        UpdateStatus.Failed -> "Couldn't check" to "No internet? Tap to try again"
     }
     Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
         LinkRow(title, subtitle, Icons.Filled.SystemUpdate) {
