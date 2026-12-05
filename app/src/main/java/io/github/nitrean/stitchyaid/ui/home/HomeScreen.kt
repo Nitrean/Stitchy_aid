@@ -1,30 +1,32 @@
 package io.github.nitrean.stitchyaid.ui.home
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
@@ -47,151 +49,188 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.model.Project
-import io.github.nitrean.stitchyaid.core.progress.ColorProgress
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.chart.Swatch
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
-import io.github.nitrean.stitchyaid.ui.common.BigButton
 import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.common.PatternPreview
 import io.github.nitrean.stitchyaid.ui.common.PatternThumbnail
-import io.github.nitrean.stitchyaid.ui.common.ProjectInfo
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import java.text.NumberFormat
 
 /** Progress figures for one project, worked out once per change. */
-private class ProjectStats(p: Project) {
+class ProjectStats(p: Project) {
     private val tracker = ProgressTracker(p)
     val total = tracker.totalStitches
     val done = tracker.doneStitches
     val percent = if (total == 0) 0 else (done * 100L / total).toInt()
-    val colours: List<ColorProgress> = tracker.colorProgress().filter { it.total > 0 }
+    val finished: Boolean = total > 0 && done >= total
+    private val colours = tracker.colorProgress().filter { it.total > 0 }
+    val colourCount = colours.size
     val coloursFinished = colours.count { it.isFinished }
-
-    /** Colours worth showing on the card: the one last worked on, then those started, then the biggest. */
-    val highlights: List<ColorProgress> = run {
-        val last = p.lastColor
-        colours.filter { !it.isFinished }
-            .sortedWith(compareByDescending<ColorProgress> { it.color == last }.thenByDescending { it.done > 0 }.thenByDescending { it.total })
-            .take(4)
-    }
 }
 
+/**
+ * The home page: the patterns being stitched now, and big buttons for everything
+ * else. On a tablet or open foldable the buttons sit in a column on the left and
+ * the patterns fill the rest of the width.
+ */
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 fun HomeScreen(vm: AppViewModel) {
-    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.importFile(uri)
-    }
     var toBin by remember { mutableStateOf<Project?>(null) }
     val projects = vm.active
-    val latest = projects.firstOrNull()
     val stats = remember(projects) { projects.associate { p -> p.id to ProjectStats(p) } }
-    val nf = NumberFormat.getIntegerInstance()
+    val current = projects.filter { stats[it.id]?.finished != true }
+    val finishedCount = projects.size - current.size
+    val latest = current.firstOrNull()
 
     AppScaffold(title = "Needlework", onBack = null, onHome = null) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 260.dp),
-            contentPadding = PaddingValues(Sizes.ScreenPadding),
-            horizontalArrangement = Arrangement.spacedBy(Sizes.Gap),
-            verticalArrangement = Arrangement.spacedBy(Sizes.Gap),
-        ) {
-            // Overall progress across every pattern.
-            if (projects.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    val doneAll = stats.values.sumOf { it.done }
-                    val finished = stats.values.count { it.total > 0 && it.done >= it.total }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        StatTile("${projects.size}", if (projects.size == 1) "pattern" else "patterns")
-                        StatTile(nf.format(doneAll), "stitches done")
-                        StatTile("$finished", "finished")
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 700.dp
+            val railWidth = if (maxWidth >= 1000.dp) 380.dp else 320.dp
+            if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.width(railWidth).fillMaxHeight().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        FeatureButtons(vm, latest, finishedCount)
+                    }
+                    ProjectGrid(Modifier.weight(1f).fillMaxHeight()) {
+                        projectSection(vm, "Stitching now", current, stats, emptyText = NOTHING_ON_THE_GO) { toBin = it }
                     }
                 }
-            }
-            if (latest != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ContinueCard(latest, stats.getValue(latest.id)) { vm.openChart(latest.id) }
-                }
-            }
-            // The three ways in: new work, threads, and pictures.
-            item {
-                ActionTile("Add new", "A pattern, a PDF, a photo or a free demo", Icons.Filled.Add, vm::openAdd)
-            }
-            item {
-                ActionTile("Threads", "Every colour, tick what you still need", Icons.Filled.Inventory2) { vm.openLibrary() }
-            }
-            item {
-                ActionTile("Picture to pattern", "Turn a photo into a pattern", Icons.Filled.AddPhotoAlternate) { picturePicker.launch(arrayOf("image/*")) }
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    "My patterns",
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(top = 16.dp).semantics { heading() },
-                )
-            }
-            if (vm.loaded && projects.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "You haven't added any patterns yet. Tap \"Add new\" to add one, or to try a free demo pattern.",
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                }
-            }
-            items(projects, key = { it.id }) { p ->
-                ProjectCard(
-                    p, stats.getValue(p.id),
-                    onOpen = { vm.openChart(p.id) },
-                    onThreads = { vm.openLibrary(p.id) },
-                    onBin = { toBin = p },
-                )
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                val count = vm.binned.size
-                Row(Modifier.fillMaxWidth().padding(top = 24.dp), horizontalArrangement = Arrangement.Start) {
-                    LabelButton(
-                        text = if (count == 0) "Bin (empty)" else "Bin ($count)",
-                        icon = Icons.Filled.Delete,
-                        onClick = vm::openBin,
-                        outlined = true,
-                    )
+            } else {
+                ProjectGrid(Modifier.fillMaxSize()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { FeatureButtons(vm, latest, finishedCount) }
+                    }
+                    projectSection(vm, "Stitching now", current, stats, emptyText = NOTHING_ON_THE_GO) { toBin = it }
                 }
             }
         }
     }
 
     toBin?.let { p ->
-        ConfirmDialog(
-            title = "Move to the Bin?",
-            text = "\"${p.pattern.title}\" will go to the Bin. You can put it back from the Bin for 30 days.",
-            confirmText = "Move to Bin",
-            cancelText = "Keep it",
-            onConfirm = { vm.moveToBin(p.id); toBin = null },
-            onCancel = { toBin = null },
-        )
+        BinDialog(p, onConfirm = { vm.moveToBin(p.id); toBin = null }, onCancel = { toBin = null })
     }
 }
 
+private const val NOTHING_ON_THE_GO = "Nothing on the go. Tap \"Add new\" to add a pattern, or to try a free demo pattern."
+
+/** Finished patterns, kept out of the way of the ones being stitched. */
 @Composable
-private fun StatTile(value: String, label: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.widthIn(min = 150.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineMedium)
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+fun FinishedScreen(vm: AppViewModel) {
+    var toBin by remember { mutableStateOf<Project?>(null) }
+    val projects = vm.active
+    val stats = remember(projects) { projects.associate { p -> p.id to ProjectStats(p) } }
+    val finished = projects.filter { stats[it.id]?.finished == true }
+    AppScaffold(title = "Finished", onBack = vm::back, onHome = vm::home) {
+        ProjectGrid(Modifier.fillMaxSize()) {
+            projectSection(vm, "Finished patterns", finished, stats, emptyText = "No finished patterns yet. You'll get there!") { toBin = it }
         }
     }
+    toBin?.let { p ->
+        BinDialog(p, onConfirm = { vm.moveToBin(p.id); toBin = null }, onCancel = { toBin = null })
+    }
 }
 
 @Composable
-private fun ActionTile(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+private fun BinDialog(p: Project, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    ConfirmDialog(
+        title = "Move to the Bin?",
+        text = "\"${p.pattern.title}\" will go to the Bin. You can put it back from the Bin for 30 days.",
+        confirmText = "Move to Bin",
+        cancelText = "Keep it",
+        onConfirm = onConfirm,
+        onCancel = onCancel,
+    )
+}
+
+@Composable
+private fun ProjectGrid(modifier: Modifier, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 240.dp),
+        contentPadding = PaddingValues(Sizes.ScreenPadding),
+        horizontalArrangement = Arrangement.spacedBy(Sizes.Gap),
+        verticalArrangement = Arrangement.spacedBy(Sizes.Gap),
+        modifier = modifier,
+        content = content,
+    )
+}
+
+private fun LazyGridScope.projectSection(
+    vm: AppViewModel, title: String, list: List<Project>, stats: Map<String, ProjectStats>, emptyText: String, onBin: (Project) -> Unit,
+) {
+    item(span = { GridItemSpan(maxLineSpan) }) {
+        val nf = NumberFormat.getIntegerInstance()
+        val toGo = list.sumOf { stats[it.id]?.let { s -> s.total - s.done } ?: 0 }
+        Column {
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            if (list.isNotEmpty() && toGo > 0) {
+                Text(
+                    "${list.size} ${if (list.size == 1) "pattern" else "patterns"} · ${nf.format(toGo)} stitches to go",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+    if (vm.loaded && list.isEmpty()) {
+        item(span = { GridItemSpan(maxLineSpan) }) { Text(emptyText, style = MaterialTheme.typography.bodyLarge) }
+    }
+    items(list, key = { it.id }) { p ->
+        ProjectTile(p, stats.getValue(p.id), onOpen = { vm.openChart(p.id) }, onThreads = { vm.openLibrary(p.id) }, onBin = { onBin(p) })
+    }
+}
+
+/** Continue, then one big rounded button per feature. */
+@Composable
+private fun FeatureButtons(vm: AppViewModel, latest: Project?, finishedCount: Int) {
+    if (latest != null) {
+        Card(
+            onClick = { vm.openChart(latest.id) },
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(48.dp))
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("Continue stitching", style = MaterialTheme.typography.titleLarge)
+                    Text(latest.pattern.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    FeatureButton("Add new", "A pattern file, a PDF or a free demo", Icons.Filled.Add, onClick = vm::openAdd)
+    if (vm.scannerAvailable) {
+        FeatureButton("Scan a pattern", "From the camera, a picture or a PDF", Icons.Filled.DocumentScanner, onClick = vm::openScanner)
+    }
+    FeatureButton("Threads", "Tick the colours you still need", Icons.Filled.Inventory2, onClick = { vm.openLibrary() })
+    FeatureButton(
+        if (finishedCount == 0) "Finished" else "Finished ($finishedCount)",
+        "Patterns you have completed",
+        Icons.Filled.CheckCircle,
+        onClick = vm::openFinished,
+    )
+    val binCount = vm.binned.size
+    FeatureButton(if (binCount == 0) "Bin" else "Bin ($binCount)", "Removed patterns, kept for 30 days", Icons.Filled.Delete, quiet = true, onClick = vm::openBin)
+}
+
+@Composable
+private fun FeatureButton(title: String, subtitle: String, icon: ImageVector, quiet: Boolean = false, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (quiet) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primaryContainer,
+        ),
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp),
     ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(48.dp))
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -201,29 +240,15 @@ private fun ActionTile(title: String, subtitle: String, icon: ImageVector, onCli
     }
 }
 
+/** A clean, rounded tile per pattern: a picture of it (stitched parts in full colour), its name and progress. */
 @Composable
-private fun ContinueCard(p: Project, stats: ProjectStats, onContinue: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Continue where you left off", style = MaterialTheme.typography.titleMedium)
-            Text(p.pattern.title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            ProgressLine(stats)
-            ColourProgressRows(p, stats.highlights.take(2))
-            Spacer(Modifier.height(4.dp))
-            BigButton("Continue stitching", Icons.Filled.PlayArrow, onContinue)
-        }
-    }
-}
-
-/** A clean tile per pattern: a picture of it (stitched parts in full colour), its name and progress. */
-@Composable
-private fun ProjectCard(p: Project, stats: ProjectStats, onOpen: () -> Unit, onThreads: () -> Unit, onBin: () -> Unit) {
+fun ProjectTile(p: Project, stats: ProjectStats, onOpen: () -> Unit, onThreads: () -> Unit, onBin: () -> Unit) {
+    var preview by remember { mutableStateOf(false) }
+    if (preview) PatternPreview(p.pattern, p.id to p.updatedAt, p.doneCells) { preview = false }
     Card(
         onClick = onOpen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -234,54 +259,18 @@ private fun ProjectCard(p: Project, stats: ProjectStats, onOpen: () -> Unit, onT
                 modifier = Modifier.fillMaxWidth().height(12.dp),
             )
             Text(
-                "${stats.percent}% · ${stats.coloursFinished} of ${stats.colours.size} colours done",
+                if (stats.finished) "Finished!" else "${stats.percent}% · ${stats.coloursFinished} of ${stats.colourCount} colours done",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 LabelButton("Threads", null, onThreads, outlined = true, modifier = Modifier.weight(1f))
+                IconButton(onClick = { preview = true }, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.Fullscreen, contentDescription = "Show ${p.pattern.title} full screen")
+                }
                 IconButton(onClick = onBin, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Filled.Delete, contentDescription = "Move ${p.pattern.title} to the Bin")
                 }
             }
         }
-    }
-}
-
-/** How far along each of a few colours is: "how far you are with certain stitches". */
-@Composable
-private fun ColourProgressRows(p: Project, rows: List<ColorProgress>) {
-    if (rows.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (cp in rows) {
-            val entry = p.pattern.palette[cp.color]
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Swatch(entry.thread.rgb, entry.symbol, 36)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "${entry.thread.label} · ${cp.done} of ${cp.total}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    LinearProgressIndicator(
-                        progress = { if (cp.total == 0) 0f else cp.done.toFloat() / cp.total },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProgressLine(stats: ProjectStats) {
-    val nf = NumberFormat.getIntegerInstance()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LinearProgressIndicator(
-            progress = { stats.percent / 100f },
-            modifier = Modifier.fillMaxWidth().height(14.dp),
-        )
-        Text("${stats.percent}% done · ${nf.format(stats.total - stats.done)} stitches to go", style = MaterialTheme.typography.bodyMedium)
     }
 }

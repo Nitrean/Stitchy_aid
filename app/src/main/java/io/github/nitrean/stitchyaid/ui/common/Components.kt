@@ -1,6 +1,8 @@
 package io.github.nitrean.stitchyaid.ui.common
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,8 +55,14 @@ fun AppScaffold(
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // A soft emerald header bubble.
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(32.dp))
+                    .heightIn(min = 80.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
@@ -73,7 +81,6 @@ fun AppScaffold(
                     LabelButton("Home", Icons.Filled.Home, onHome, outlined = true)
                 }
             }
-            HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
     }
@@ -111,6 +118,7 @@ fun BigButton(text: String, icon: ImageVector?, onClick: () -> Unit, modifier: M
     Button(
         onClick,
         modifier.fillMaxWidth().heightIn(min = Sizes.BigButtonHeight),
+        shape = MaterialTheme.shapes.large,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
     ) {
         if (icon != null) {

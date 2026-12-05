@@ -38,6 +38,7 @@ sealed interface Screen {
     /** Thread library: all projects, or one when [projectId] is set. */
     data class Library(val projectId: String? = null) : Screen
     data object Picture : Screen
+    data object Finished : Screen
     data object Bin : Screen
 }
 
@@ -72,6 +73,12 @@ class ChartSession(project: Project) {
     var rotation by mutableStateOf(project.view.rotation)
 
     var markMode by mutableStateOf(MarkMode.ONE)
+
+    /** The side panel can be folded away so the chart gets the whole width. */
+    var panelOpen by mutableStateOf(true)
+
+    /** Full screen: no title bar and no panel, only the chart. */
+    var fullScreen by mutableStateOf(false)
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -159,6 +166,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openBin() = navigate(Screen.Bin)
     fun openAdd() = navigate(Screen.AddNew)
+    fun openFinished() = navigate(Screen.Finished)
+
+    /** The pattern scanner arrives in the next step; until then its button stays hidden. */
+    val scannerAvailable: Boolean get() = false
+    fun openScanner() = Unit
     fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
 
     private fun leaving(screen: Screen) {
@@ -174,7 +186,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.AddNew, Screen.Picture -> "home"
+            Screen.Home, Screen.AddNew, Screen.Picture, Screen.Finished -> "home"
             Screen.Bin -> "bin"
             is Screen.Library -> "library"
             is Screen.Chart -> "chart:${screen.projectId}"
