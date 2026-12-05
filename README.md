@@ -12,6 +12,8 @@ easy to go back.
 - **Feedback stitchers know.** Done stitches fill with their thread colour so the chart looks like the fabric. A long press on a stitch shows that colour alone: its stitches stand out, the rest fades, with the stitches left shown. A short buzz confirms each mark (can be turned off). "Today" counts the stitches done today. In Settings, "Chart like the printed page" shows stitches still to do as black symbols on white.
 - **The weekly bar chart** appears in the project view once you have stitched on at least 3 days. Total progress and the figures show from the start.
 - **No stitch-along parts.** A project holds the whole pattern from the start.
+- **Stitching goal per day, week or month.** Type any number, use −100, −10, +10, +100, or tap 25 up to 1,000 and 5,000.
+- **Deleting is for good.** There is no Bin any more: Delete pattern asks once, then removes the pattern and its progress.
 - **Tidier stitching panel.** "Work by" and "Filter by colour" are fold-out tabs: tap one, pick, and it folds away. The zoom and turn buttons are gone (use two fingers); a turn that ends within 20° of straight or sideways snaps straight, and a "Straighten" button appears when the chart is turned.
 
 ## Version 1.3

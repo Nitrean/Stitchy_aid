@@ -48,7 +48,7 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import io.github.nitrean.stitchyaid.update.UpdateStatus
 import kotlinx.coroutines.launch
 
-/** Settings: how stitching works, how the app looks, the Bin, free patterns, updates and about. */
+/** Settings: how stitching works, how the app looks, free patterns, updates and about. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun SettingsScreen(vm: AppViewModel) {
@@ -98,9 +98,6 @@ fun SettingsScreen(vm: AppViewModel) {
                 SectionTitle("Patterns")
                 Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
                     LinkRow("Free patterns", "Patterns that come with Needlework", Icons.Outlined.Spa, vm::openDemos)
-                    Divider()
-                    val bin = vm.binned.size
-                    LinkRow(if (bin == 0) "Bin" else "Bin ($bin)", "Removed patterns are kept here for 30 days", Icons.Filled.Delete, vm::openBin)
                 }
 
                 SectionTitle("Updates")

@@ -88,6 +88,14 @@ class StitchAlongTest {
         assertEquals(3, H.goalStreak(h, 13, 50)) // Today (10) isn't there yet; days 10 to 12 count.
         assertEquals(1, H.goalStreak(h, 12, 60))
         assertEquals(0, H.goalStreak(h, 13, 0))
+        // Day 4 (5 Jan 1970) was a Monday; day 31 is 1 February.
+        assertEquals(4, H.periodStart(10, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK))
+        assertEquals(31, H.periodStart(40, io.github.nitrean.stitchyaid.core.model.GoalPeriod.MONTH))
+        assertEquals(120, H.doneInPeriod(h, 13, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK)) // Week starts Monday, day 11.
+        var w = emptyList<io.github.nitrean.stitchyaid.core.model.DayProgress>()
+        w = H.record(w, 5, 300); w = H.record(w, 12, 600); w = H.record(w, 19, 650)
+        assertEquals(2, H.goalStreak(w, 19, 300, io.github.nitrean.stitchyaid.core.model.GoalPeriod.WEEK)) // This week (50) not yet; the two before count.
+        assertEquals(650, H.doneInPeriod(w, 19, io.github.nitrean.stitchyaid.core.model.GoalPeriod.MONTH))
     }
 }
 

@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.nitrean.stitchyaid.ui.bin.BinScreen
 import io.github.nitrean.stitchyaid.ui.chart.ChartScreen
 import io.github.nitrean.stitchyaid.ui.common.BusyDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
@@ -42,7 +41,6 @@ fun StitchyRoot(vm: AppViewModel) {
     Box(Modifier.fillMaxSize()) {
         when (val screen = vm.current) {
             Screen.Home -> HomeScreen(vm)
-            Screen.Bin -> BinScreen(vm)
             Screen.Demos -> DemosScreen(vm)
             Screen.Settings -> SettingsScreen(vm)
             is Screen.Project -> {
@@ -59,33 +57,6 @@ fun StitchyRoot(vm: AppViewModel) {
             }
         }
 
-        vm.lastBinned?.let { p ->
-            if (vm.current == Screen.Home) {
-                Surface(
-                    color = MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                    shape = RoundedCornerShape(16.dp),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(16.dp)
-                        .widthIn(max = 640.dp)
-                        .fillMaxWidth(),
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("\"${p.pattern.title}\" moved to the Bin.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(12.dp))
-                        TextButton(vm::undoMoveToBin, modifier = Modifier.heightIn(min = 56.dp)) {
-                            Text("Undo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inversePrimary)
-                        }
-                        TextButton(vm::clearLastBinned, modifier = Modifier.heightIn(min = 56.dp)) {
-                            Text("OK", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     vm.busyText?.let { BusyDialog(it) }

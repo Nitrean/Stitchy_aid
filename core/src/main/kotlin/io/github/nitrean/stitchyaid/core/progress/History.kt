@@ -1,6 +1,7 @@
 package io.github.nitrean.stitchyaid.core.progress
 
 import io.github.nitrean.stitchyaid.core.model.DayProgress
+import io.github.nitrean.stitchyaid.core.model.GoalPeriod
 
 /** Progress over the weeks, from the daily totals saved with a project. */
 object History {
@@ -47,15 +48,30 @@ object History {
     /** Stitches done on [day] alone. */
     fun doneOn(history: List<DayProgress>, day: Long): Int = (doneBy(history, day) - doneBy(history, day - 1)).coerceAtLeast(0)
 
+    /** First day of the day, week (Monday) or month that holds [day]. */
+    fun periodStart(day: Long, period: GoalPeriod): Long = when (period) {
+        GoalPeriod.DAY -> day
+        GoalPeriod.WEEK -> day - Math.floorMod(day + 3, 7L) // 1 January 1970 was a Thursday.
+        GoalPeriod.MONTH -> java.time.LocalDate.ofEpochDay(day).withDayOfMonth(1).toEpochDay()
+    }
+
+    /** Stitches done so far in the day, week or month that holds [today]. */
+    fun doneInPeriod(history: List<DayProgress>, today: Long, period: GoalPeriod): Int =
+        (doneBy(history, today) - doneBy(history, periodStart(today, period) - 1)).coerceAtLeast(0)
+
     /**
-     * Days in a row the daily [goal] was met. Today counts once it's met; until then the run
-     * up to yesterday still stands, so the count doesn't drop to 0 every morning.
+     * Days, weeks or months in a row the [goal] was met. The current one counts once it's met;
+     * until then the run up to the last one still stands, so the count doesn't drop every morning.
      */
-    fun goalStreak(history: List<DayProgress>, today: Long, goal: Int): Int {
+    fun goalStreak(history: List<DayProgress>, today: Long, goal: Int, period: GoalPeriod = GoalPeriod.DAY): Int {
         if (goal <= 0) return 0
-        var day = if (doneOn(history, today) >= goal) today else today - 1
+        var end = today
+        if (doneInPeriod(history, end, period) < goal) end = periodStart(end, period) - 1
         var n = 0
-        while (doneOn(history, day) >= goal && n < 3650) { n++; day-- }
+        while (n < 3650 && doneInPeriod(history, end, period) >= goal) {
+            n++
+            end = periodStart(end, period) - 1
+        }
         return n
     }
 }

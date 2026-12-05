@@ -45,10 +45,9 @@ class ProjectRepository(private val dir: File) {
         lock.withLock { fileFor(id).delete() }
     }
 
-    /** Removes projects that have been in the Bin for more than 30 days. */
-    suspend fun emptyOldBin(now: Long) {
-        val limit = TimeUnit.DAYS.toMillis(BIN_DAYS.toLong())
-        loadAll().filter { it.deletedAt != null && now - it.deletedAt!! > limit }.forEach { deleteForever(it.id) }
+    /** Deletes every project left in the Bin of older versions. */
+    suspend fun emptyBin() {
+        loadAll().filter { it.deletedAt != null }.forEach { deleteForever(it.id) }
     }
 
     companion object {

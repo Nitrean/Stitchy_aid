@@ -33,6 +33,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.nitrean.stitchyaid.core.model.GoalPeriod
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
@@ -82,8 +86,8 @@ private class ProjectFacts(p: Project) {
     val thisWeek = weeks.last()
     val streak = History.streak(p.history, today)
     val days = History.daysStitched(p.history)
-    val todayDone = History.doneOn(p.history, today)
-    val goalStreak = History.goalStreak(p.history, today, p.dailyGoal)
+    val periodDone = History.doneInPeriod(p.history, today, p.goalPeriod)
+    val goalStreak = History.goalStreak(p.history, today, p.dailyGoal, p.goalPeriod)
     val parts = p.pattern.partials.size
     val partsDone = tracker.donePartialCount
     val lines = p.pattern.backstitches.size
@@ -140,11 +144,11 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
     if (preview) PatternPreview(p.pattern, p.id to p.updatedAt, p.doneCells) { preview = false }
     if (toBin) {
         ConfirmDialog(
-            title = "Move to the Bin?",
-            text = "\"${p.pattern.title}\" will go to the Bin. You can put it back from the Bin for 30 days.",
-            confirmText = "Move to Bin",
+            title = "Delete this pattern?",
+            text = "\"${p.pattern.title}\" and all your progress on it will be deleted for good. This can't be undone.",
+            confirmText = "Delete",
             cancelText = "Keep it",
-            onConfirm = { toBin = false; vm.home(); vm.moveToBin(p.id) },
+            onConfirm = { toBin = false; vm.deletePattern(p.id) },
             onCancel = { toBin = false },
         )
     }
@@ -178,7 +182,7 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
         TextButton(onClick = onBin, modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget)) {
             Icon(Icons.Filled.Delete, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Move to Bin", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text("Delete pattern", style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
     Text(planText(p), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -187,65 +191,100 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
     if (p.pattern.notes.isNotBlank()) Text(p.pattern.notes, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** Today's stitches against the stitcher's own daily goal, which they set here with big buttons. */
+/**
+ * Stitches done this day, week or month against the stitcher's own goal. The goal is set
+ * here with big buttons, ready-made numbers, or by typing any number.
+ */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     val nf = NumberFormat.getIntegerInstance()
     var editing by remember { mutableStateOf(false) }
     val goal = p.dailyGoal
+    val period = p.goalPeriod
+    val unit = when (period) { GoalPeriod.DAY -> "day"; GoalPeriod.WEEK -> "week"; GoalPeriod.MONTH -> "month" }
     Panel(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Daily goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Stitching goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { editing = !editing }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
                 Text(if (editing) "Done" else if (goal > 0) "Change" else "Set a goal", style = MaterialTheme.typography.labelLarge)
             }
         }
         Spacer(Modifier.height(8.dp))
         if (goal > 0) {
-            val met = facts.todayDone >= goal
+            val met = facts.periodDone >= goal
             Text(
-                if (met) "Goal met today: ${nf.format(facts.todayDone)} stitches. Well done!"
-                else "Today: ${nf.format(facts.todayDone)} of ${nf.format(goal)} stitches",
+                if (met) "Goal met: ${nf.format(facts.periodDone)} stitches ${period.now.lowercase()}. Well done!"
+                else "${period.now}: ${nf.format(facts.periodDone)} of ${nf.format(goal)} stitches",
                 style = MaterialTheme.typography.bodyLarge,
             )
             Spacer(Modifier.height(8.dp))
-            ThinProgress((facts.todayDone.toFloat() / goal).coerceAtMost(1f))
+            ThinProgress((facts.periodDone.toFloat() / goal).coerceAtMost(1f))
             if (facts.goalStreak > 0) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Goal met ${facts.goalStreak} day${if (facts.goalStreak == 1) "" else "s"} in a row",
+                    "Goal met ${facts.goalStreak} ${unit}${if (facts.goalStreak == 1) "" else "s"} in a row",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         } else if (!editing) {
             Text(
-                "Pick how many stitches you'd like to do each day, and see how today is going.",
+                "Pick how many stitches you'd like to do each day, week or month, and see how it's going.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         if (editing) {
             Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = { vm.setDailyGoal(p.id, (goal - 10).coerceAtLeast(0)) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
-                    Text("− 10", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (pd in GoalPeriod.entries) {
+                    FilterChip(
+                        selected = period == pd,
+                        onClick = { vm.setGoalPeriod(p.id, pd) },
+                        label = { Text(pd.label, style = MaterialTheme.typography.labelLarge) },
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    )
                 }
-                Text(if (goal == 0) "No goal" else "${nf.format(goal)} a day", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { vm.setDailyGoal(p.id, goal + 10) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
-                    Text("+ 10", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(12.dp))
+            // Type any number.
+            var typed by remember(p.id) { mutableStateOf(if (goal > 0) goal.toString() else "") }
+            androidx.compose.runtime.LaunchedEffect(goal) { if ((typed.toIntOrNull() ?: 0) != goal) typed = if (goal > 0) goal.toString() else "" }
+            OutlinedTextField(
+                value = typed,
+                onValueChange = { text ->
+                    val digits = text.filter { it.isDigit() }.take(6)
+                    typed = digits
+                    vm.setDailyGoal(p.id, digits.toIntOrNull() ?: 0)
+                },
+                label = { Text("Stitches ${period.each}") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.titleLarge,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (step in listOf(-100, -10, 10, 100)) {
+                    OutlinedButton(
+                        onClick = { vm.setDailyGoal(p.id, (goal + step).coerceAtLeast(0)) },
+                        modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
+                    ) {
+                        Text(if (step > 0) "+ $step" else "− ${-step}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in listOf(25, 50, 100, 200, 500)) {
+                for (n in listOf(25, 50, 100, 200, 500, 1000, 5000)) {
                     FilterChip(
                         selected = goal == n,
                         onClick = { vm.setDailyGoal(p.id, n) },
-                        label = { Text(n.toString(), style = MaterialTheme.typography.labelLarge) },
+                        label = { Text(nf.format(n), style = MaterialTheme.typography.labelLarge) },
                         modifier = Modifier.heightIn(min = 52.dp),
                     )
                 }
@@ -256,7 +295,6 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         }
     }
 }
-
 
 private fun planText(p: Project): String {
     val s = p.plan

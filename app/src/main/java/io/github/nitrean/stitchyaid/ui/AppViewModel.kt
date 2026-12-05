@@ -47,7 +47,6 @@ sealed interface Screen {
     data class Library(val projectId: String? = null) : Screen
     /** The pattern scanner: photos, pictures or a PDF of an existing pattern. */
     data object Scan : Screen
-    data object Bin : Screen
 }
 
 
@@ -143,25 +142,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var needed by mutableStateOf(inventory.loadNeeded())
         private set
 
-    /** The last project moved to the Bin, so the person can undo it right away. */
-    var lastBinned by mutableStateOf<Project?>(null)
         private set
 
     private var saveJob: Job? = null
     private var dirty = false
 
     val active: List<Project> get() = projects.filter { it.deletedAt == null }.sortedByDescending { it.updatedAt }
-    val binned: List<Project> get() = projects.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }
 
     init {
         viewModelScope.launch {
-            repo.emptyOldBin(System.currentTimeMillis())
+            // There is no Bin any more: anything left in the old one is deleted.
+            repo.emptyBin()
             projects = repo.loadAll()
             loaded = true
             // Reopen on the same screen as last time.
             val last = prefs.getString(KEY_SCREEN, null)
             when {
-                last == "bin" -> navigate(Screen.Bin)
                 last == "settings" -> navigate(Screen.Settings)
                 last == "library" -> navigate(Screen.Library())
                 last != null && last.startsWith("project:") -> {
@@ -199,7 +195,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rememberScreen(Screen.Home)
     }
 
-    fun openBin() = navigate(Screen.Bin)
     fun openDemos() = navigate(Screen.Demos)
     fun openSettings() = navigate(Screen.Settings)
 
@@ -233,7 +228,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
             Screen.Home, Screen.Demos, Screen.Scan -> "home"
-            Screen.Bin -> "bin"
             Screen.Settings -> "settings"
             is Screen.Library -> "library"
             is Screen.Project -> "project:${screen.projectId}"
@@ -367,9 +361,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return pattern to read.report.summary() + symbolsNote
     }
 
-    /** The number of stitches the stitcher wants to do each day on project [id]; 0 for none. */
+    /** The number of stitches the stitcher wants to do each day, week or month on project [id]; 0 for none. */
     fun setDailyGoal(id: String, goal: Int) {
-        updateProject(id) { it.copy(dailyGoal = goal.coerceIn(0, 100_000), updatedAt = System.currentTimeMillis()) }
+        updateProject(id) { it.copy(dailyGoal = goal.coerceIn(0, 999_999), updatedAt = System.currentTimeMillis()) }
+    }
+
+    /** Whether the goal counts per day, per week or per month. */
+    fun setGoalPeriod(id: String, period: io.github.nitrean.stitchyaid.core.model.GoalPeriod) {
+        updateProject(id) { it.copy(goalPeriod = period, updatedAt = System.currentTimeMillis()) }
     }
 
     /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
@@ -489,19 +488,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         inventory.saveNeeded(needed)
     }
 
-    // ---- Bin --------------------------------------------------------------
+    // ---- Deleting ----------------------------------------------------------
 
-    fun moveToBin(id: String) = updateProject(id) { it.copy(deletedAt = System.currentTimeMillis()) }?.also { lastBinned = it }
-
-    fun undoMoveToBin() {
-        val p = lastBinned ?: return
-        restore(p.id)
-        lastBinned = null
+    /** Deletes a pattern and its progress for good, after the person said yes. */
+    fun deletePattern(id: String) {
+        if (chart?.project?.id == id) chart = null
+        home()
+        deleteForever(id)
     }
-
-    fun clearLastBinned() { lastBinned = null }
-
-    fun restore(id: String) { updateProject(id) { it.copy(deletedAt = null) } }
 
     fun deleteForever(id: String) {
         projects = projects.filterNot { it.id == id }
