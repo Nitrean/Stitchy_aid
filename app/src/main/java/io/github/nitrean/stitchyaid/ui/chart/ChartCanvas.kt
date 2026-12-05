@@ -110,6 +110,8 @@ private val DIM = Color(0xFFEDEDED)
 private val GRID_THIN = Color(0x55000000)
 private val GRID_THICK = Color(0xFF222222)
 private val RECENT = Color(0xFFE65100)
+private val PLAN = Color(0xFF7C3AED)
+private const val NEXT_DOTS = 12
 private val RULER_BG = Color(0xEEFFFFFF)
 
 /**
@@ -303,6 +305,32 @@ fun ChartCanvas(
                     val y = i / pattern.width
                     drawRect(RECENT, Offset(ox + x * scale, oy + y * scale), Size(scale, scale), style = stroke)
                 }
+            }
+
+            // Stitching plan: an outline round the current step, dots on the next stitches, and the start point.
+            val step = session.plan.firstOrNull()
+            if (session.showPlan && step != null) {
+                val strategy = session.planSettings.strategy
+                val outline = Stroke(width = max(4f, scale * 0.15f), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(scale * 0.6f + 8f, scale * 0.3f + 6f)))
+                if (strategy != io.github.nitrean.stitchyaid.core.plan.PlanStrategy.BY_COLOUR) {
+                    drawRect(
+                        PLAN, Offset(ox + step.left * scale, oy + step.top * scale),
+                        Size((step.right - step.left + 1) * scale, (step.bottom - step.top + 1) * scale), style = outline,
+                    )
+                }
+                val r = max(3f, scale * 0.18f)
+                for (i in step.cells.take(NEXT_DOTS)) {
+                    val x = i % pattern.width; val y = i / pattern.width
+                    drawCircle(Color.White, r * 1.4f, Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
+                    drawCircle(PLAN, r, Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
+                }
+            }
+            if (session.showPlan || session.pickingStart) {
+                val (stx, sty) = io.github.nitrean.stitchyaid.core.plan.StitchPlanner.startOf(pattern, session.planSettings)
+                val c = Offset(ox + (stx + 0.5f) * scale, oy + (sty + 0.5f) * scale)
+                val rad = max(10f, scale * 0.7f)
+                drawCircle(Color.White, rad, c, style = Stroke(width = max(5f, scale * 0.2f)))
+                drawCircle(PLAN, rad, c, style = Stroke(width = max(3f, scale * 0.12f)))
             }
 
             if (rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)

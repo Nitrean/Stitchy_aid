@@ -21,6 +21,8 @@ data class Project(
     /** Set when the project is in the Bin. */
     val deletedAt: Long? = null,
     val sourceFileName: String = "",
+    /** How the stitcher wants to work through the pattern (the stitching plan). */
+    val plan: io.github.nitrean.stitchyaid.core.plan.PlanSettings = io.github.nitrean.stitchyaid.core.plan.PlanSettings(),
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
