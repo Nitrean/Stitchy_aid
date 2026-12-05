@@ -278,6 +278,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 when (val result = withContext(Dispatchers.Default) { PatternImporter.import(bytes, name) }) {
                     is ImportResult.Success -> addProject(result.project)
                     is ImportResult.OpenInScanner -> {
+                        // A designer's PDF is read exactly from its drawing; scanned PDFs and pictures go to the scanner.
+                        if (result.kind == FileKind.PDF && readPdfExactly(bytes, name)) return@launch
                         openScanner()
                         if (result.kind == FileKind.PDF) scanPdfBytes(bytes, name) else scanPictureBytes(bytes)
                     }
@@ -290,6 +292,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 busyText = null
             }
         }
+    }
+
+    /**
+     * Reads a PDF pattern exactly from what it draws, joins its chart pages, and checks the result
+     * against a picture of each page. True when the pattern was added; false to use the scanner.
+     */
+    private suspend fun readPdfExactly(bytes: ByteArray, name: String?): Boolean {
+        val ctx = getApplication<Application>()
+        busyText = "Reading the PDF…"
+        val title = PatternImporter.titleFrom(name)
+        val result = withContext(Dispatchers.Default) {
+            val doc = io.github.nitrean.stitchyaid.data.PdfVector.read(ctx, bytes) ?: return@withContext null
+            io.github.nitrean.stitchyaid.core.pdf.PdfChartReader.read(doc.pages, title, doc.text)?.let { it to doc }
+        } ?: return false
+        val (read, doc) = result
+        busyText = "Checking the chart…"
+        // The picture check: render each chart page and compare it with what was read from the drawing.
+        val agreement = withContext(Dispatchers.IO) {
+            runCatching {
+                io.github.nitrean.stitchyaid.data.ImageLoader.PdfPages(ctx, bytes).use { pages ->
+                    val scores = read.pieces.mapNotNull { piece ->
+                        val vp = doc.pages.getOrNull(piece.page) ?: return@mapNotNull null
+                        if (piece.page >= pages.count) return@mapNotNull null
+                        val bmp = pages.render(piece.page, 2000)
+                        val img = io.github.nitrean.stitchyaid.data.ImageLoader.toRgb(bmp)
+                        io.github.nitrean.stitchyaid.core.pdf.PdfChartReader.pictureAgreement(piece, img, img.width / vp.width)
+                    }
+                    if (scores.isEmpty()) null else scores.average().toFloat()
+                }
+            }.getOrNull()
+        }
+        read.report.pictureAgreement = agreement
+        if (agreement != null && agreement < 0.75f) {
+            notice = Notice(
+                "Opening the scanner instead",
+                "Needlework read this PDF's drawing, but it didn't match the picture of the page closely enough (${(agreement * 100).toInt()}%). The scanner will read it from the picture instead.",
+            )
+            return false
+        }
+        addProject(PatternImporter.newProject(read.pattern, System.currentTimeMillis(), name))
+        notice = Notice("Pattern read from the PDF", read.report.summary())
+        return true
     }
 
     /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
