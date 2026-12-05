@@ -119,7 +119,7 @@ fun HomeScreen(vm: AppViewModel) {
                 ActionTile("Add new", "A pattern, a PDF, a photo or a free demo", Icons.Filled.Add, vm::openAdd)
             }
             item {
-                ActionTile("Thread library", "Every colour and how much you need", Icons.Filled.Inventory2) { vm.openLibrary() }
+                ActionTile("Threads", "Every colour, tick what you still need", Icons.Filled.Inventory2) { vm.openLibrary() }
             }
             item {
                 ActionTile("Picture to pattern", "Turn a photo into a pattern", Icons.Filled.AddPhotoAlternate) { picturePicker.launch(arrayOf("image/*")) }

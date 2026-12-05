@@ -27,10 +27,9 @@ easy to go back.
   pick the colour you're stitching so only it can be marked, see what's left of
   each colour (with skeins), hide finished colours, undo, lock, and see how many
   stitches you did this time.
-- **Thread library.** Every colour the patterns use, per project and for all
-  projects together: skeins needed, skeins still to stitch, what you already
-  have (+/−), and which colours are still needed. Colour codes only. "Copy colour list"
-  puts the list on the clipboard.
+- **Threads.** A simple list of every colour the patterns use, per pattern or
+  for all of them, with a tick box for the colours you still need. Colour codes
+  only. "Copy ticked colours" puts the ticked codes on the clipboard.
 - **Picture to pattern.** Turn a photo into a pattern with whole-picture controls
   only (no brushes): size and fabric, styles (painting, cartoon, poster, pop art,
   pencil sketch, vintage, pastel), brightness, contrast, colour strength, noise

@@ -102,8 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val inventory = ThreadInventory(app)
 
-    /** Skeins already owned, by thread key (see ThreadUsage.key). */
-    var owned by mutableStateOf<Map<String, Int>>(inventory.load())
+    /** Thread colours ticked as "still need", by thread key (see ThreadUsage.key). */
+    var needed by mutableStateOf(inventory.loadNeeded())
         private set
 
     /** The last project moved to the Bin, so the person can undo it right away. */
@@ -310,9 +310,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Thread library ---------------------------------------------------
 
-    fun setOwned(key: String, count: Int) {
-        owned = (owned + (key to count.coerceIn(0, 999))).filterValues { it > 0 }
-        inventory.save(owned)
+    fun toggleNeeded(key: String) {
+        needed = if (key in needed) needed - key else needed + key
+        inventory.saveNeeded(needed)
     }
 
     // ---- Bin --------------------------------------------------------------

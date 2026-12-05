@@ -1,27 +1,18 @@
 package io.github.nitrean.stitchyaid.data
 
 import android.content.Context
-import org.json.JSONObject
 
-/** How many skeins of each thread are already in the sewing box. Kept on the device only. */
+/** Which thread colours are ticked as "still need". Kept on the device only. */
 class ThreadInventory(context: Context) {
     private val prefs = context.getSharedPreferences("threads", Context.MODE_PRIVATE)
 
-    fun load(): Map<String, Int> {
-        val json = prefs.getString(KEY, null) ?: return emptyMap()
-        return runCatching {
-            val o = JSONObject(json)
-            o.keys().asSequence().associateWith { o.getInt(it) }.filterValues { it > 0 }
-        }.getOrDefault(emptyMap())
-    }
+    fun loadNeeded(): Set<String> = prefs.getStringSet(KEY, emptySet()).orEmpty().toSet()
 
-    fun save(owned: Map<String, Int>) {
-        val o = JSONObject()
-        owned.filterValues { it > 0 }.forEach { (k, v) -> o.put(k, v) }
-        prefs.edit().putString(KEY, o.toString()).apply()
+    fun saveNeeded(keys: Set<String>) {
+        prefs.edit().putStringSet(KEY, keys.toSet()).apply()
     }
 
     private companion object {
-        const val KEY = "owned"
+        const val KEY = "needed"
     }
 }
