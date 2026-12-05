@@ -25,7 +25,7 @@ import io.github.nitrean.stitchyaid.ui.common.BusyDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
-import io.github.nitrean.stitchyaid.ui.importing.ImportScreen
+import io.github.nitrean.stitchyaid.ui.add.AddScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
 import io.github.nitrean.stitchyaid.ui.picture.PictureEditorScreen
 
@@ -38,7 +38,7 @@ fun StitchyRoot(vm: AppViewModel) {
         when (val screen = vm.current) {
             Screen.Home -> HomeScreen(vm)
             Screen.Bin -> BinScreen(vm)
-            Screen.ImportNew -> ImportScreen(vm)
+            Screen.AddNew -> AddScreen(vm)
             is Screen.Library -> LibraryScreen(vm, screen.projectId)
             Screen.Picture -> {
                 val session = vm.picture

@@ -19,9 +19,9 @@ android {
         versionName = System.getenv("STITCHY_VERSION_NAME") ?: "1.1"
     }
 
-    // One shared debug key, kept in the repo, so every build (local or CI) is
-    // signed the same way and a new APK installs over the old one.
-    // It is a throwaway debug key, not a Play Store key.
+    // One shared key, kept in the repo, so every build (local or CI) is signed the
+    // same way and a new APK installs over the old one. Changing the key would
+    // stop updates installing over the app already on people's tablets.
     signingConfigs {
         getByName("debug") {
             storeFile = file("stitchy-debug.keystore")
@@ -32,8 +32,12 @@ android {
     }
 
     buildTypes {
+        // The published app is a release build: not debuggable (Play Protect treats
+        // debuggable sideloaded apps with extra suspicion), signed with the same key.
         release {
             isMinifyEnabled = false
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

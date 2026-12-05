@@ -1,0 +1,68 @@
+package io.github.nitrean.stitchyaid.ui.common
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.nitrean.stitchyaid.core.color.ColorMath
+import io.github.nitrean.stitchyaid.core.model.Pattern
+import io.github.nitrean.stitchyaid.core.progress.CellSet
+
+/** One pixel per stitch. Done stitches show in full colour; with [done] set, the rest are faded. */
+fun patternBitmap(p: Pattern, done: LongArray? = null): Bitmap {
+    val set = done?.let { CellSet(it) }
+    val fabric = 0xFF000000.toInt() or p.fabricColor
+    val px = IntArray(p.width * p.height) { i ->
+        val c = p.cells[i]
+        when {
+            c < 0 -> fabric
+            set == null || i in set -> 0xFF000000.toInt() or p.palette[c].thread.rgb
+            else -> 0xFF000000.toInt() or ColorMath.tint(p.palette[c].thread.rgb, 0.6f)
+        }
+    }
+    val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
+    bmp.setPixels(px, 0, p.width, 0, 0, p.width, p.height)
+    return bmp
+}
+
+/** A picture of a pattern on a light background, for tiles. */
+@Composable
+fun PatternThumbnail(p: Pattern, key: Any, done: LongArray? = null, height: Dp = 160.dp) {
+    val image = remember(key) { patternBitmap(p, done).asImageBitmap() }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFEDE7DA)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            image,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.None,
+            modifier = Modifier
+                .padding(10.dp)
+                .aspectRatio(p.width.toFloat() / p.height, matchHeightConstraintsFirst = true)
+                .fillMaxSize(),
+        )
+    }
+}

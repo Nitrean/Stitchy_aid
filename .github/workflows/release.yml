@@ -38,10 +38,10 @@ jobs:
 
       # GitHub's Ubuntu runners already include the Android SDK (ANDROID_HOME is set).
       - name: Build app
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/*.apk stitchy-aid.apk
+        run: cp app/build/outputs/apk/release/*.apk stitchy-aid.apk
 
       - name: Publish release
         env:

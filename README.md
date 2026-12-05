@@ -8,9 +8,10 @@ easy to go back.
 ## Version 1.1
 
 - **Landing page.** Overall progress (patterns, stitches done, finished), a big
-  "Continue stitching" card, and for every pattern how far along it is overall
-  and colour by colour.
-- **Import or start new.** Pick the kind of file, or let Needlework work it out:
+  "Continue stitching" card, and a tile per pattern with a picture of it
+  (stitched parts in full colour) and its progress.
+- **Add new.** One "Add a pattern" button: Needlework works out by itself what
+  kind of file it is, so nobody needs to know about file types. It reads:
   - Open Cross Stitch `.oxs` (Pattern Keeper, KG-Chart, Ursa, Cross Stitch Saga,
     Stitch Fiddle and others)
   - Pattern Maker for Cross Stitch `.xsd` (version 4)
@@ -20,6 +21,7 @@ easy to go back.
   - Needlework backups
   - PCStitch `.pat` and WinStitch `.chart` are recognised, with a plain
     explanation of how to export them as `.oxs`.
+  - Five free demo patterns that come with the app (original designs).
 - **The Stitcher** (stitching view): pinch to zoom, drag, twist with two fingers
   (or tap Turn) to rotate, tap to mark one stitch or a whole patch of one colour,
   pick the colour you're stitching so only it can be marked, see what's left of
@@ -45,7 +47,7 @@ easy to go back.
   SDK: `./gradlew :app:assembleDebug`
 
 Every pull request is built on GitHub Actions, and the installable debug APK is
-attached to the run as `stitchy-aid-debug-apk`. Every push to `main` is published
+attached to the run as `stitchy-aid-debug-apk` (a release build, despite the name). Every push to `main` is published
 as a GitHub Release, and the app updates itself from there.
 
 ## Licence

@@ -14,8 +14,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.nitrean.stitchyaid.core.color.ColorMath
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -68,17 +78,19 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     val clipboard = LocalClipboardManager.current
 
     AppScaffold(title = if (selected != null) "Threads: ${selected.pattern.title}" else "Thread library", onBack = vm::back, onHome = vm::home) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 230.dp),
             contentPadding = PaddingValues(Sizes.ScreenPadding),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigChip("All projects", selected == null) { projectId = null }
                     for (p in projects) BigChip(p.pattern.title, p.id == selected?.id) { projectId = p.id }
                 }
             }
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 val needed = lines.sumOf { it.skeinsLeft }
                 val toBuy = lines.sumOf { it.toBuy }
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -104,7 +116,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                 }
             }
             if (shown.isEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         when {
                             projects.isEmpty() -> "Add a pattern and its threads will show here."
@@ -116,7 +128,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                 }
             }
             items(shown, key = { it.key }) { line ->
-                ThreadRow(line, showProjects = selected == null) { vm.setOwned(line.key, it) }
+                ThreadTile(line, showProjects = selected == null) { vm.setOwned(line.key, it) }
             }
         }
     }
@@ -139,47 +151,53 @@ private fun BigChip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** One thread as a tile: a big colour swatch with its code, how much is needed, and what to buy. */
 @Composable
-private fun ThreadRow(line: LibraryLine, showProjects: Boolean, onOwned: (Int) -> Unit) {
+private fun ThreadTile(line: LibraryLine, showProjects: Boolean, onOwned: (Int) -> Unit) {
     val border = if (line.toBuy > 0) BorderStroke(3.dp, MaterialTheme.colorScheme.secondary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    Row(
+    val swatch = Color(0xFF000000.toInt() or line.thread.rgb)
+    val onSwatch = if (ColorMath.luminance(line.thread.rgb) < 0.35) Color.White else Color.Black
+    Column(
         Modifier
             .fillMaxWidth()
-            .border(border, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .border(border, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp)),
     ) {
-        Swatch(line.thread.rgb, "", 56)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(line.thread.label, style = MaterialTheme.typography.titleMedium)
-            Text(line.thread.name, style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.fillMaxWidth().height(96.dp).background(swatch).padding(12.dp)) {
+            Text(line.thread.label, style = MaterialTheme.typography.headlineSmall, color = onSwatch, modifier = Modifier.align(Alignment.BottomStart))
+            if (line.toBuy > 0) {
+                Surface(color = MaterialTheme.colorScheme.secondary, shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.TopEnd)) {
+                    Text(
+                        "Buy ${line.toBuy}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(line.thread.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text(
                 when {
-                    line.skeinsNeeded == 0 -> "Not used by any pattern"
-                    line.skeinsLeft == 0 -> "All stitched (${line.skeinsNeeded} used)"
-                    else -> "Needs ${line.skeinsLeft} of ${line.skeinsNeeded} ${if (line.skeinsNeeded == 1) "skein" else "skeins"}"
+                    line.skeinsNeeded == 0 -> "Not in any pattern"
+                    line.skeinsLeft == 0 -> "All stitched"
+                    else -> "Need ${line.skeinsLeft} ${if (line.skeinsLeft == 1) "skein" else "skeins"}"
                 },
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (showProjects && line.projects.isNotEmpty()) {
-                Text("In: ${line.projects.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Have", style = MaterialTheme.typography.labelMedium)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.size(56.dp)) {
+                Text("Have", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                FilledTonalIconButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.size(52.dp)) {
                     Icon(Icons.Filled.Remove, contentDescription = "One less ${line.thread.label}")
                 }
-                Text("${line.owned}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(52.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                FilledTonalIconButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.size(56.dp)) {
+                Text("${line.owned}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(44.dp), textAlign = TextAlign.Center)
+                FilledTonalIconButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.size(52.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = "One more ${line.thread.label}")
                 }
-            }
-            if (line.toBuy > 0) {
-                Text("Buy ${line.toBuy}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
             }
         }
     }

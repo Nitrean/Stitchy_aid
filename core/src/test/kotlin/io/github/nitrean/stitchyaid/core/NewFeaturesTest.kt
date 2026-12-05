@@ -145,3 +145,14 @@ class NewFeaturesTest {
         assertEquals(setOf(2, 4, 5), t.sameColorArea(5).toSet())
     }
 }
+
+class DemoPatternsTest {
+    @Test fun allDemosBuild() {
+        for (d in io.github.nitrean.stitchyaid.core.demo.DemoPatterns.ALL) {
+            val p = d.pattern
+            assertTrue(p.totalStitches > 20, d.id)
+            assertTrue(p.palette.all { it.thread.brand == "DMC" }, d.id)
+            assertTrue(p.stitchCounts().all { it > 0 }, "${d.id}: every colour is used")
+        }
+    }
+}
