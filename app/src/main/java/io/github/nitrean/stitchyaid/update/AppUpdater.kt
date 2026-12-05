@@ -20,6 +20,16 @@ import java.net.URL
 /** A newer build, published as a GitHub Release, that is downloaded and ready to install. */
 data class ReadyUpdate(val versionCode: Long, val versionName: String, val apk: File)
 
+/** What the updater is doing, shown on the Home screen. */
+sealed interface UpdateStatus {
+    data object Idle : UpdateStatus
+    data object Checking : UpdateStatus
+    data class Downloading(val build: Long, val percent: Int) : UpdateStatus
+    data class UpToDate(val build: Long) : UpdateStatus
+    data class Ready(val build: Long) : UpdateStatus
+    data object Failed : UpdateStatus
+}
+
 /**
  * Keeps the app up to date from the repo's GitHub Releases.
  *
@@ -31,23 +41,42 @@ data class ReadyUpdate(val versionCode: Long, val versionName: String, val apk: 
 class AppUpdater(private val context: Context) {
     var ready by mutableStateOf<ReadyUpdate?>(null)
         private set
+    var status by mutableStateOf<UpdateStatus>(UpdateStatus.Idle)
+        private set
 
     private var lastCheck = 0L
     private var dismissedVersion = 0L
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
 
-    private val installedVersion: Long
+    val installedVersion: Long
         get() = PackageInfoCompat.getLongVersionCode(
             context.packageManager.getPackageInfo(context.packageName, 0),
         )
 
     private val updateDir get() = File(context.cacheDir, "updates")
 
-    /** Checks at most once every few hours; failures (offline, rate limit) are silent. */
+    /**
+     * Checks every time the app comes back to the screen, at most every few minutes.
+     * Only a check that worked counts, so being offline once doesn't delay the next try.
+     */
     suspend fun checkIfDue() {
-        val now = System.currentTimeMillis()
-        if (now - lastCheck < CHECK_INTERVAL_MS) return
-        lastCheck = now
-        runCatching { check() }
+        if (System.currentTimeMillis() - lastCheck < CHECK_INTERVAL_MS) return
+        checkNow(manual = false)
+    }
+
+    /** The "Check for updates" button: checks right away and asks again even after "Later". */
+    suspend fun checkNow(manual: Boolean = true) {
+        if (!running.compareAndSet(false, true)) return
+        if (manual) dismissedVersion = 0L
+        try {
+            withContext(Dispatchers.Main) { if (ready == null) status = UpdateStatus.Checking }
+            check()
+            lastCheck = System.currentTimeMillis()
+        } catch (e: Exception) {
+            withContext(Dispatchers.Main) { if (ready == null) status = UpdateStatus.Failed }
+        } finally {
+            running.set(false)
+        }
     }
 
     private suspend fun check() = withContext(Dispatchers.IO) {
@@ -57,26 +86,51 @@ class AppUpdater(private val context: Context) {
 
         val release = JSONObject(httpGet(LATEST_RELEASE_URL))
         val latest = release.optString("tag_name").removePrefix("build-").toLongOrNull() ?: return@withContext
-        if (latest <= installed || latest == dismissedVersion) return@withContext
+        if (latest <= installed) {
+            withContext(Dispatchers.Main) { status = UpdateStatus.UpToDate(installed) }
+            return@withContext
+        }
+        val already = ready
+        if (already != null && already.versionCode == latest) {
+            withContext(Dispatchers.Main) { status = UpdateStatus.Ready(latest) }
+            return@withContext
+        }
 
         val assets = release.getJSONArray("assets")
         val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .firstOrNull { it.getString("name").endsWith(".apk") } ?: return@withContext
+            .firstOrNull { it.getString("name").endsWith(".apk") } ?: error("No APK in the release")
 
         updateDir.mkdirs()
         val apk = File(updateDir, apkName(latest))
         if (!apk.exists() || apk.length() != asset.optLong("size", -1)) {
             val part = File(updateDir, "${apk.name}.part")
-            download(asset.getString("browser_download_url"), part)
-            if (!part.renameTo(apk)) return@withContext
+            val total = asset.optLong("size", -1)
+            download(asset.getString("browser_download_url"), part) { done ->
+                val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                if (status !is UpdateStatus.Downloading || (status as UpdateStatus.Downloading).percent != pct) {
+                    status = UpdateStatus.Downloading(latest, pct)
+                }
+            }
+            apk.delete()
+            if (!part.renameTo(apk)) error("Couldn't save the update")
         }
         val name = release.optString("name").ifBlank { "build $latest" }
-        withContext(Dispatchers.Main) { ready = ReadyUpdate(latest, name, apk) }
+        withContext(Dispatchers.Main) {
+            status = UpdateStatus.Ready(latest)
+            if (latest != dismissedVersion) ready = ReadyUpdate(latest, name, apk)
+        }
     }
 
     fun later() {
         dismissedVersion = ready?.versionCode ?: 0L
         ready = null
+    }
+
+    /** Shows the install question again for an update that's already downloaded. */
+    fun askAgain() {
+        val build = (status as? UpdateStatus.Ready)?.build ?: return
+        val apk = File(updateDir, apkName(build))
+        if (apk.exists()) ready = ReadyUpdate(build, "Needlework build $build", apk)
     }
 
     /** Opens Android's install prompt, or the "allow installs" setting the first time. */
@@ -127,13 +181,27 @@ class AppUpdater(private val context: Context) {
         try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
     }
 
-    private fun download(url: String, to: File) {
+    private fun download(url: String, to: File, progress: (Long) -> Unit) {
         val c = open(url)
-        try { c.inputStream.use { input -> to.outputStream().use { input.copyTo(it) } } } finally { c.disconnect() }
+        try {
+            c.inputStream.use { input ->
+                to.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        progress(done)
+                    }
+                }
+            }
+        } finally { c.disconnect() }
     }
 
     companion object {
         private const val LATEST_RELEASE_URL = "https://api.github.com/repos/Nitrean/Stitchy_aid/releases/latest"
-        private const val CHECK_INTERVAL_MS = 3 * 60 * 60 * 1000L
+        private const val CHECK_INTERVAL_MS = 10 * 60 * 1000L
     }
 }
