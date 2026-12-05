@@ -142,8 +142,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var needed by mutableStateOf(inventory.loadNeeded())
         private set
 
-        private set
-
     private var saveJob: Job? = null
     private var dirty = false
 
