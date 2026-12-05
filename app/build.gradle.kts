@@ -14,8 +14,21 @@ android {
         applicationId = "io.github.nitrean.stitchyaid"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes a growing build number so each release counts as an update.
+        versionCode = System.getenv("STITCHY_VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "0.1.0"
+    }
+
+    // One shared debug key, kept in the repo, so every build (local or CI) is
+    // signed the same way and a new APK installs over the old one.
+    // It is a throwaway debug key, not a Play Store key.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("stitchy-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
