@@ -27,9 +27,9 @@ class AppSettings(context: Context) {
     var defaultStrategy by mutableStateOf(runCatching { PlanStrategy.valueOf(prefs.getString("strategy", null) ?: "") }.getOrDefault(PlanStrategy.BY_COLOUR))
         private set
 
-    fun setTheme(v: ThemeChoice) { theme = v; prefs.edit().putString("theme", v.name).apply() }
-    fun setPanelLeft(v: Boolean) { panelLeft = v; prefs.edit().putBoolean("panelLeft", v).apply() }
-    fun setKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keepScreenOn", v).apply() }
-    fun setAskHowToStart(v: Boolean) { askHowToStart = v; prefs.edit().putBoolean("askHowToStart", v).apply() }
-    fun setDefaultStrategy(v: PlanStrategy) { defaultStrategy = v; prefs.edit().putString("strategy", v.name).apply() }
+    fun changeTheme(v: ThemeChoice) { theme = v; prefs.edit().putString("theme", v.name).apply() }
+    fun changePanelLeft(v: Boolean) { panelLeft = v; prefs.edit().putBoolean("panelLeft", v).apply() }
+    fun changeKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keepScreenOn", v).apply() }
+    fun changeAskHowToStart(v: Boolean) { askHowToStart = v; prefs.edit().putBoolean("askHowToStart", v).apply() }
+    fun changeDefaultStrategy(v: PlanStrategy) { defaultStrategy = v; prefs.edit().putString("strategy", v.name).apply() }
 }

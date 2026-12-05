@@ -61,18 +61,18 @@ fun SettingsScreen(vm: AppViewModel) {
             Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionTitle("Stitching")
                 Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
-                    SwitchRow("Ask how to stitch a new pattern", "When you start a pattern, choose row, column, block or colour, and where to begin.", s.askHowToStart, s::setAskHowToStart)
+                    SwitchRow("Ask how to stitch a new pattern", "When you start a pattern, choose row, column, block or colour, and where to begin.", s.askHowToStart, s::changeAskHowToStart)
                     Divider()
-                    SwitchRow("Keep the screen on while stitching", "The screen won't dim or lock while the pattern is open.", s.keepScreenOn, s::setKeepScreenOn)
+                    SwitchRow("Keep the screen on while stitching", "The screen won't dim or lock while the pattern is open.", s.keepScreenOn, s::changeKeepScreenOn)
                     Divider()
-                    SwitchRow("Stitching panel on the left", "On a tablet or open foldable. Handy if you hold the needle in your left hand.", s.panelLeft, s::setPanelLeft)
+                    SwitchRow("Stitching panel on the left", "On a tablet or open foldable. Handy if you hold the needle in your left hand.", s.panelLeft, s::changePanelLeft)
                 }
                 Panel(modifier = Modifier.fillMaxWidth()) {
                     Text("New patterns are stitched", style = MaterialTheme.typography.titleSmall)
                     Text("Changes whenever you choose another way in a pattern.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.size(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (st in PlanStrategy.entries) Chip(st.label, s.defaultStrategy == st) { s.setDefaultStrategy(st) }
+                        for (st in PlanStrategy.entries) Chip(st.label, s.defaultStrategy == st) { s.changeDefaultStrategy(st) }
                     }
                 }
 
@@ -81,7 +81,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     Text("Light or dark", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.size(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (t in ThemeChoice.entries) Chip(t.label, s.theme == t) { s.setTheme(t) }
+                        for (t in ThemeChoice.entries) Chip(t.label, s.theme == t) { s.changeTheme(t) }
                     }
                     Spacer(Modifier.size(8.dp))
                     Text(

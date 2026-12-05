@@ -510,7 +510,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmStart(settingsChosen: PlanSettings) {
         val c = chart ?: return
         updatePlan(settingsChosen.copy(confirmed = true, focus = null, skipped = emptyList()))
-        settings.setDefaultStrategy(settingsChosen.strategy)
+        settings.changeDefaultStrategy(settingsChosen.strategy)
         c.showStartGuide = false
     }
 

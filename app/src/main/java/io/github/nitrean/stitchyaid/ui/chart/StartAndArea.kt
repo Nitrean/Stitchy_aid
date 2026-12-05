@@ -231,7 +231,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession) {
                     selected = s.strategy == st,
                     onClick = {
                         vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
-                        vm.settings.setDefaultStrategy(st)
+                        vm.settings.changeDefaultStrategy(st)
                     },
                     label = { Text(st.short, style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(st.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },

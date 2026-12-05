@@ -144,7 +144,7 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                         selected = s.strategy == st,
                         onClick = {
                             vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
-                            vm.settings.setDefaultStrategy(st)
+                            vm.settings.changeDefaultStrategy(st)
                         },
                         label = {
                             Column(Modifier.padding(vertical = 6.dp)) {
