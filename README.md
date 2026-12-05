@@ -5,6 +5,27 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.2
+
+- **A fresh, clean look:** white paper, soft grey panels and one calm emerald colour, with big
+  text kept everywhere. Light, dark or the same as the phone.
+- **Home:** the pattern you were last on with a big "Continue stitching" button, every pattern as
+  a picture, and one **Add new** button that offers **File** (any pattern file or PDF; Needlework
+  works out what it is) or **Scan** (photos or pictures of a paper pattern).
+- **Project view:** tap a pattern to see how far along it is, stitches done and to go, finished
+  colours, days stitched and a chart of your progress over the last eight weeks. "Continue
+  stitching" opens the stitching view.
+- **Start the way you like:** the first time you open a pattern, choose to work by colour, patch,
+  row, column or 10 × 10 block, and where to start (a corner, the centre, a square you tap, or a
+  working area you mark). Change it at any time with "Work by".
+- **Working area:** tap two corners on the chart; the stitching plan stays inside that area and the
+  rest is veiled.
+- **Thread reminder:** tick the colours you still need.
+- **Settings:** stitching panel on the left or right, keep the screen on, light or dark, the Bin,
+  free patterns and updates.
+- **Scanner and PDF reader:** half, quarter and three-quarter stitches and backstitch are now told
+  apart from full stitches.
+
 ## Version 1.1
 
 - **Landing page.** Overall progress (patterns, stitches done, finished), a big

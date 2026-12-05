@@ -1,6 +1,12 @@
 package io.github.nitrean.stitchyaid.ui.common
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
@@ -43,31 +49,31 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
- * Every screen uses this frame: a big title saying where you are, a labelled
- * Back button in the same corner every time, and a Home button.
+ * Every screen uses this frame: a clean top bar with a labelled Back button in the same
+ * corner every time, the screen's name, and room for a few labelled actions on the right.
  */
 @Composable
 fun AppScaffold(
     title: String,
     onBack: (() -> Unit)?,
     onHome: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            // A soft emerald header bubble.
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(32.dp))
-                    .heightIn(min = 80.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .heightIn(min = 76.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
-                    LabelButton("Back", Icons.AutoMirrored.Filled.ArrowBack, onBack, outlined = true)
-                    Spacer(Modifier.width(16.dp))
+                    TopBarButton("Back", Icons.AutoMirrored.Filled.ArrowBack, onBack)
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Spacer(Modifier.width(12.dp))
                 }
                 Text(
                     title,
@@ -76,14 +82,63 @@ fun AppScaffold(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                if (onHome != null) {
-                    Spacer(Modifier.width(16.dp))
-                    LabelButton("Home", Icons.Filled.Home, onHome, outlined = true)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    actions()
+                    if (onHome != null) TopBarButton("Home", Icons.Filled.Home, onHome)
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
     }
+}
+
+/** A quiet top-bar button: icon and word, no box around it. */
+@Composable
+fun TopBarButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = Sizes.TouchTarget),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+}
+
+/** A white panel with a hairline edge: the one container used throughout the app. */
+@Composable
+fun Panel(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    color: Color = MaterialTheme.colorScheme.surface,
+    padding: Dp = 20.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = MaterialTheme.shapes.large
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    if (onClick != null) {
+        Surface(onClick = onClick, shape = shape, color = color, border = border, modifier = modifier) {
+            Column(Modifier.padding(padding), content = content)
+        }
+    } else {
+        Surface(shape = shape, color = color, border = border, modifier = modifier) {
+            Column(Modifier.padding(padding), content = content)
+        }
+    }
+}
+
+/** A small heading above a group of things. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = modifier.padding(top = 8.dp, bottom = 4.dp).semantics { heading() },
+    )
 }
 
 /** A button with an icon and a word on it. Icons are never shown without a label. */
@@ -106,7 +161,7 @@ fun LabelButton(
     val padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
     if (outlined) {
         OutlinedButton(onClick, modifier.heightIn(min = Sizes.TouchTarget), enabled = enabled, contentPadding = padding,
-            border = ButtonDefaults.outlinedButtonBorder(enabled).copy(width = 2.dp)) { inner() }
+            border = BorderStroke(1.5.dp, if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant)) { inner() }
     } else {
         Button(onClick, modifier.heightIn(min = Sizes.TouchTarget), enabled = enabled, contentPadding = padding) { inner() }
     }
@@ -118,7 +173,7 @@ fun BigButton(text: String, icon: ImageVector?, onClick: () -> Unit, modifier: M
     Button(
         onClick,
         modifier.fillMaxWidth().heightIn(min = Sizes.BigButtonHeight),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
     ) {
         if (icon != null) {

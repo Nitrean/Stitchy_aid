@@ -76,3 +76,32 @@ class PlannerTest {
         assertEquals(listOf("b:0,0", "b:1,0", "b:2,0", "b:2,1", "b:1,1", "b:0,1"), blocks.map { it.key })
     }
 }
+
+class WorkingAreaAndHistoryTest {
+    private fun pattern(): io.github.nitrean.stitchyaid.core.model.Pattern {
+        val pal = listOf(io.github.nitrean.stitchyaid.core.model.PaletteEntry(io.github.nitrean.stitchyaid.core.model.ThreadColor("DMC", "310", "Black", 0), "X"))
+        return io.github.nitrean.stitchyaid.core.model.Pattern("t", 30, 30, pal, IntArray(900) { 0 })
+    }
+
+    @kotlin.test.Test fun planStaysInsideTheWorkingArea() {
+        val p = pattern()
+        val s = io.github.nitrean.stitchyaid.core.plan.PlanSettings(strategy = io.github.nitrean.stitchyaid.core.plan.PlanStrategy.BY_ROW, start = io.github.nitrean.stitchyaid.core.plan.StartPoint.TOP_LEFT, area = listOf(5, 10, 9, 14))
+        val steps = io.github.nitrean.stitchyaid.core.plan.StitchPlanner.plan(p, { false }, s)
+        kotlin.test.assertEquals(5, steps.size)
+        kotlin.test.assertEquals("Row 11", steps.first().title)
+        for (st in steps) for (c in st.cells) { kotlin.test.assertTrue(c % 30 in 5..9 && c / 30 in 10..14) }
+        kotlin.test.assertEquals(5, steps.first().total)
+    }
+
+    @kotlin.test.Test fun weeklyProgress() {
+        var h = emptyList<io.github.nitrean.stitchyaid.core.model.DayProgress>()
+        h = io.github.nitrean.stitchyaid.core.progress.History.record(h, 100, 10)
+        h = io.github.nitrean.stitchyaid.core.progress.History.record(h, 100, 25)
+        h = io.github.nitrean.stitchyaid.core.progress.History.record(h, 108, 40)
+        h = io.github.nitrean.stitchyaid.core.progress.History.record(h, 109, 50)
+        kotlin.test.assertEquals(3, h.size)
+        kotlin.test.assertEquals(listOf(25, 25), io.github.nitrean.stitchyaid.core.progress.History.weekly(h, 109, 2))
+        kotlin.test.assertEquals(2, io.github.nitrean.stitchyaid.core.progress.History.streak(h, 109))
+        kotlin.test.assertEquals(3, io.github.nitrean.stitchyaid.core.progress.History.daysStitched(h))
+    }
+}

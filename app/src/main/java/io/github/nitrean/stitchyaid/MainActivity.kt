@@ -13,6 +13,8 @@ import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.StitchyRoot
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
+import io.github.nitrean.stitchyaid.data.ThemeChoice
+import androidx.compose.foundation.isSystemInDarkTheme
 import io.github.nitrean.stitchyaid.update.AppUpdater
 import kotlinx.coroutines.launch
 
@@ -25,7 +27,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
-            StitchyTheme {
+            val dark = when (viewModel.settings.theme) {
+                ThemeChoice.LIGHT -> false
+                ThemeChoice.DARK -> true
+                ThemeChoice.SYSTEM -> isSystemInDarkTheme()
+            }
+            StitchyTheme(dark = dark) {
                 StitchyRoot(viewModel)
                 updater.ready?.let { u ->
                     ConfirmDialog(

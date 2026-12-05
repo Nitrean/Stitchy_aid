@@ -36,15 +36,17 @@ import kotlinx.coroutines.withContext
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
     data object Home : Screen
-    /** Add a pattern: any file (the app works out what it is), or a demo. */
-    data object AddNew : Screen
+    /** The free patterns that come with the app. */
+    data object Demos : Screen
+    /** One pattern: its progress, colours and weeks, with Continue stitching. */
+    data class Project(val projectId: String) : Screen
+    data object Settings : Screen
     /** The stitching view (called the Stitcher in the app). */
     data class Chart(val projectId: String) : Screen
-    /** Thread library: all projects, or one when [projectId] is set. */
+    /** Thread reminder: all projects, or one when [projectId] is set. */
     data class Library(val projectId: String? = null) : Screen
     /** The pattern scanner: photos, pictures or a PDF of an existing pattern. */
     data object Scan : Screen
-    data object Finished : Screen
     data object Bin : Screen
 }
 
@@ -94,6 +96,12 @@ class ChartSession(project: Project) {
     var showPlan by mutableStateOf(true)
     /** The next tap on the chart sets where the plan starts instead of marking a stitch. */
     var pickingStart by mutableStateOf(false)
+    /** The next two taps mark opposite corners of the working area. */
+    var selectingArea by mutableStateOf(false)
+    /** The first corner tapped while marking the working area, or -1. */
+    var areaCorner by mutableIntStateOf(-1)
+    /** "How would you like to stitch?" for a pattern that hasn't been started. */
+    var showStartGuide by mutableStateOf(false)
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -124,6 +132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var cameraFile: File? = null
 
     private val inventory = ThreadInventory(app)
+    val settings = io.github.nitrean.stitchyaid.data.AppSettings(app)
 
     /** Thread colours ticked as "still need", by thread key (see ThreadUsage.key). */
     var needed by mutableStateOf(inventory.loadNeeded())
@@ -148,10 +157,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val last = prefs.getString(KEY_SCREEN, null)
             when {
                 last == "bin" -> navigate(Screen.Bin)
+                last == "settings" -> navigate(Screen.Settings)
                 last == "library" -> navigate(Screen.Library())
+                last != null && last.startsWith("project:") -> {
+                    val id = last.removePrefix("project:")
+                    if (projects.any { it.id == id && it.deletedAt == null }) openProject(id)
+                }
                 last != null && last.startsWith("chart:") -> {
                     val id = last.removePrefix("chart:")
-                    if (projects.any { it.id == id && it.deletedAt == null }) openChart(id)
+                    if (projects.any { it.id == id && it.deletedAt == null }) { openProject(id); openChart(id) }
                 }
             }
         }
@@ -181,15 +195,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openBin() = navigate(Screen.Bin)
-    fun openAdd() = navigate(Screen.AddNew)
-    fun openFinished() = navigate(Screen.Finished)
+    fun openDemos() = navigate(Screen.Demos)
+    fun openSettings() = navigate(Screen.Settings)
+
+    fun openProject(id: String) {
+        if (projects.none { it.id == id }) return
+        while (current is Screen.Chart || current is Screen.Project || current is Screen.Demos) back()
+        navigate(Screen.Project(id))
+    }
 
     val scannerAvailable: Boolean get() = true
 
     fun openScanner() {
         scan?.dispose()
         scan = ScanSession(getApplication(), viewModelScope)
-        if (current is Screen.AddNew) backStack.removeAt(backStack.lastIndex)
+        if (current is Screen.Demos) backStack.removeAt(backStack.lastIndex)
         navigate(Screen.Scan)
     }
     fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
@@ -207,9 +227,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.AddNew, Screen.Scan, Screen.Finished -> "home"
+            Screen.Home, Screen.Demos, Screen.Scan -> "home"
             Screen.Bin -> "bin"
+            Screen.Settings -> "settings"
             is Screen.Library -> "library"
+            is Screen.Project -> "project:${screen.projectId}"
             is Screen.Chart -> "chart:${screen.projectId}"
         }
         prefs.edit().putString(KEY_SCREEN, value).apply()
@@ -218,7 +240,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openChart(id: String) {
         val project = projects.firstOrNull { it.id == id } ?: return
         if (current is Screen.Chart) back()
-        chart = ChartSession(project)
+        chart = ChartSession(project).also { c ->
+            c.showStartGuide = settings.askHowToStart && !project.plan.confirmed && c.tracker.doneStitches == 0
+            if (c.showStartGuide) c.showWelcome = false
+        }
         navigate(Screen.Chart(id))
     }
 
@@ -251,12 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 when (val result = withContext(Dispatchers.Default) { PatternImporter.import(bytes, name) }) {
-                    is ImportResult.Success -> {
-                        repo.save(result.project)
-                        projects = projects + result.project
-                        if (current is Screen.AddNew) back()
-                        openChart(result.project.id)
-                    }
+                    is ImportResult.Success -> addProject(result.project)
                     is ImportResult.OpenInScanner -> {
                         openScanner()
                         if (result.kind == FileKind.PDF) scanPdfBytes(bytes, name) else scanPictureBytes(bytes)
@@ -272,15 +292,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
+    private suspend fun addProject(new: Project) {
+        val project = new.copy(plan = new.plan.copy(strategy = settings.defaultStrategy))
+        repo.save(project)
+        projects = projects + project
+        openProject(project.id)
+    }
+
     /** Adds one of the patterns that come with the app and opens it. */
     fun addDemo(id: String) {
         val demo = io.github.nitrean.stitchyaid.core.demo.DemoPatterns.find(id) ?: return
         viewModelScope.launch {
-            val project = PatternImporter.newProject(demo.pattern, System.currentTimeMillis(), demo.title)
-            repo.save(project)
-            projects = projects + project
-            if (current is Screen.AddNew) back()
-            openChart(project.id)
+            addProject(PatternImporter.newProject(demo.pattern, System.currentTimeMillis(), demo.title))
         }
     }
 
@@ -373,11 +397,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val result = session.result ?: return
         viewModelScope.launch {
             val pattern = result.pattern.copy(title = session.title.ifBlank { "Scanned pattern" })
-            val project = PatternImporter.newProject(pattern, System.currentTimeMillis(), pattern.title)
-            repo.save(project)
-            projects = projects + project
             back() // leave the scanner
-            openChart(project.id)
+            addProject(PatternImporter.newProject(pattern, System.currentTimeMillis(), pattern.title))
         }
     }
 
@@ -419,9 +440,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleCell(cell: Int) {
         val c = chart ?: return
+        val w = c.project.pattern.width
         if (c.pickingStart) {
             c.pickingStart = false
-            updatePlan(c.planSettings.copy(start = StartPoint.CHOSEN, startX = cell % c.project.pattern.width, startY = cell / c.project.pattern.width, focus = null))
+            updatePlan(c.planSettings.copy(start = StartPoint.CHOSEN, startX = cell % w, startY = cell / w, focus = null, confirmed = true))
+            return
+        }
+        if (c.selectingArea) {
+            val first = c.areaCorner
+            if (first < 0) {
+                c.areaCorner = cell
+                c.version++
+            } else {
+                val area = listOf(minOf(first % w, cell % w), minOf(first / w, cell / w), maxOf(first % w, cell % w), maxOf(first / w, cell / w))
+                c.selectingArea = false
+                c.areaCorner = -1
+                updatePlan(c.planSettings.copy(area = area, focus = null, skipped = emptyList(), confirmed = true))
+            }
             return
         }
         val color = c.project.pattern.cells.getOrElse(cell) { -1 }
@@ -448,6 +483,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.planSettings = settings
         dirty = true
         scheduleSave()
+    }
+
+    /** Starts marking the working area: the next two taps are its corners. */
+    fun startAreaSelection() {
+        val c = chart ?: return
+        c.pickingStart = false
+        c.areaCorner = -1
+        c.selectingArea = true
+    }
+
+    fun cancelChartTool() {
+        val c = chart ?: return
+        c.pickingStart = false
+        c.selectingArea = false
+        c.areaCorner = -1
+        c.version++
+    }
+
+    fun clearArea() {
+        val c = chart ?: return
+        updatePlan(c.planSettings.copy(area = null, focus = null, skipped = emptyList()))
+    }
+
+    /** The stitcher picked how to work and where to start: remember the way of working for new patterns too. */
+    fun confirmStart(settingsChosen: PlanSettings) {
+        val c = chart ?: return
+        updatePlan(settingsChosen.copy(confirmed = true, focus = null, skipped = emptyList()))
+        settings.changeDefaultStrategy(settingsChosen.strategy)
+        c.showStartGuide = false
     }
 
     /** "Later": move the current step to the end of the plan. */
@@ -518,7 +582,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = chart ?: return
         if (!dirty) return
         dirty = false
-        val updated = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val today = io.github.nitrean.stitchyaid.ui.common.ProjectInfo.today(now)
+        val written = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), now)
+        val updated = written.copy(history = io.github.nitrean.stitchyaid.core.progress.History.record(written.history, today, c.tracker.doneStitches))
         c.project = updated
         projects = projects.map { if (it.id == updated.id) updated else it }
         viewModelScope.launch(NonCancellable) { repo.save(updated) }

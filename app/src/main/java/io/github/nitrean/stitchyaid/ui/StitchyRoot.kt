@@ -15,6 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,9 +27,10 @@ import io.github.nitrean.stitchyaid.ui.chart.ChartScreen
 import io.github.nitrean.stitchyaid.ui.common.BusyDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
-import io.github.nitrean.stitchyaid.ui.home.FinishedScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
-import io.github.nitrean.stitchyaid.ui.add.AddScreen
+import io.github.nitrean.stitchyaid.ui.add.DemosScreen
+import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
+import io.github.nitrean.stitchyaid.ui.settings.SettingsScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
 import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
 
@@ -39,8 +43,11 @@ fun StitchyRoot(vm: AppViewModel) {
         when (val screen = vm.current) {
             Screen.Home -> HomeScreen(vm)
             Screen.Bin -> BinScreen(vm)
-            Screen.Finished -> FinishedScreen(vm)
-            Screen.AddNew -> AddScreen(vm)
+            Screen.Demos -> DemosScreen(vm)
+            Screen.Settings -> SettingsScreen(vm)
+            is Screen.Project -> {
+                if (vm.projects.any { it.id == screen.projectId && it.deletedAt == null }) ProjectScreen(vm, screen.projectId) else HomeScreen(vm)
+            }
             is Screen.Library -> LibraryScreen(vm, screen.projectId)
             Screen.Scan -> {
                 val session = vm.scan
@@ -55,22 +62,26 @@ fun StitchyRoot(vm: AppViewModel) {
         vm.lastBinned?.let { p ->
             if (vm.current == Screen.Home) {
                 Surface(
-                    color = MaterialTheme.colorScheme.onBackground,
-                    contentColor = MaterialTheme.colorScheme.background,
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                     shape = RoundedCornerShape(16.dp),
                     shadowElevation = 8.dp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(16.dp)
+                        .widthIn(max = 640.dp)
                         .fillMaxWidth(),
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("\"${p.pattern.title}\" moved to the Bin.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(12.dp))
-                        LabelButton("Undo", null, vm::undoMoveToBin)
-                        Spacer(Modifier.width(8.dp))
-                        LabelButton("OK", null, vm::clearLastBinned)
+                        TextButton(vm::undoMoveToBin, modifier = Modifier.heightIn(min = 56.dp)) {
+                            Text("Undo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inversePrimary)
+                        }
+                        TextButton(vm::clearLastBinned, modifier = Modifier.heightIn(min = 56.dp)) {
+                            Text("OK", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface)
+                        }
                     }
                 }
             }

@@ -3,6 +3,9 @@ package io.github.nitrean.stitchyaid.ui.chart
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -103,8 +106,9 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 
     // Keep the screen awake while stitching.
     val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
+    val keepOn = vm.settings.keepScreenOn
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
     }
 
@@ -119,6 +123,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         vm.refreshPlan(session)
     }
     var showPlanSheet by remember { mutableStateOf(false) }
+    if (session.showStartGuide) StartGuide(vm, session)
     if (showPlanSheet) PlanSheet(vm, session, viewport, onViewChanged) { showPlanSheet = false }
     val openPlan = { showPlanSheet = true }
 
@@ -154,25 +159,29 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         return
     }
 
-    AppScaffold(title = "${pattern.title}: Stitcher", onBack = vm::back, onHome = vm::home) {
+    AppScaffold(title = pattern.title, onBack = vm::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
-            val panelWidth = if (maxWidth >= 840.dp) 380.dp else 320.dp
+            val panelWidth = if (maxWidth >= 840.dp) 400.dp else 340.dp
             if (wide) {
+                val left = vm.settings.panelLeft
                 Row(Modifier.fillMaxSize()) {
-                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight())
-                    VerticalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-                    if (session.panelOpen) {
-                        SidePanel(vm, session, viewport, onViewChanged, openPlan, Modifier.width(panelWidth).fillMaxHeight())
-                    } else {
-                        FoldedPanel(vm, session, Modifier.width(96.dp).fillMaxHeight())
+                    val panel: @Composable () -> Unit = {
+                        if (session.panelOpen) {
+                            SidePanel(vm, session, viewport, onViewChanged, openPlan, Modifier.width(panelWidth).fillMaxHeight())
+                        } else {
+                            FoldedPanel(vm, session, Modifier.width(104.dp).fillMaxHeight())
+                        }
                     }
+                    if (left) { panel(); VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight())
+                    if (!left) { VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant); panel() }
                 }
             } else {
                 // Narrow screens, such as a folded phone: chart on top, big controls below.
                 Column(Modifier.fillMaxSize()) {
                     ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxWidth())
-                    HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     BottomControls(vm, session, viewport, onViewChanged, openPlan)
                 }
             }
@@ -184,10 +193,11 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 @Composable
 private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ControlButton("Panel", Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
+        ControlButton("Panel", if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
         ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.undo() }
         ControlButton("Full", Icons.Filled.Fullscreen, Modifier.fillMaxWidth()) { session.fullScreen = true }
         MarkModeButton(session, Modifier.fillMaxWidth())
+        AreaButton(vm, session, Modifier.fillMaxWidth())
         TurnButton(vm, session, Modifier.fillMaxWidth())
         LockButton(session, Modifier.fillMaxWidth(), short = true)
     }
@@ -195,9 +205,13 @@ private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modif
 
 @Composable
 private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
-    Box(modifier.background(Color(0xFFD9D4C7))) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         ChartCanvas(session, viewport, onTapCell = vm::toggleCell, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize())
-        if (session.showWelcome) WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
+        if (session.pickingStart || session.selectingArea) {
+            ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(16.dp))
+        } else if (session.showWelcome) {
+            WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
+        }
         if (session.highlight >= 0) {
             val entry = session.project.pattern.palette[session.highlight]
             Surface(
@@ -240,30 +254,35 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
 
 @Composable
 private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, modifier: Modifier) {
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Hide panel", Icons.AutoMirrored.Filled.KeyboardArrowRight, Modifier.weight(1f)) { session.panelOpen = false }
-            ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
+    // Everything scrolls together except the colour list, which fills what's left.
+    Column(modifier.background(MaterialTheme.colorScheme.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val hideIcon = if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight
+                ControlButton("Hide panel", hideIcon, Modifier.weight(1f)) { session.panelOpen = false }
+                ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
+            }
+            ProgressSummary(session)
+            PlanCard(vm, session, viewport, onViewChanged, openPlan)
+            WorkBy(vm, session)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UndoButton(vm, session, Modifier.weight(1f))
+                MarkModeButton(session, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
+                ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
+                ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TurnButton(vm, session, Modifier.weight(1f))
+                LockButton(session, Modifier.weight(1f), short = true)
+                ControlButton("Threads", Icons.Filled.Inventory2, Modifier.weight(1f)) { vm.openLibrary(session.project.id) }
+            }
+            CurrentColour(session)
+            ColourListHeader(session)
         }
-        ProgressSummary(session)
-        PlanCard(vm, session, viewport, onViewChanged, openPlan)
-        CurrentColour(session)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndoButton(vm, session, Modifier.weight(1f))
-            MarkModeButton(session, Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
-            ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
-            ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TurnButton(vm, session, Modifier.weight(1f))
-            LockButton(session, Modifier.weight(1f), short = true)
-            ControlButton("Threads", Icons.Filled.Inventory2, Modifier.weight(1f)) { vm.openLibrary(session.project.id) }
-        }
-        ColourListHeader(session)
-        ColourList(session, Modifier.weight(1f))
+        ColourList(session, Modifier.weight(1f).heightIn(min = 160.dp))
     }
 }
 
@@ -275,10 +294,10 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
         ProgressSummary(session, compact = true)
         CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndoButton(vm, session, Modifier.weight(1f))
+            UndoButton(vm, session, Modifier.weight(1.3f))
             MarkModeButton(session, Modifier.weight(1f))
             ControlButton("Colours", Icons.Filled.Palette, Modifier.weight(1f)) { showColours = true }
-            ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
+            AreaButton(vm, session, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
@@ -286,6 +305,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
             ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
             TurnButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
+            ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
     }
     if (showColours) {
@@ -314,7 +334,7 @@ private fun ProgressSummary(session: ChartSession, compact: Boolean = false) {
     val nf = NumberFormat.getIntegerInstance()
     val percent = (t.fractionDone * 100).toInt()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LinearProgressIndicator(progress = { t.fractionDone }, modifier = Modifier.fillMaxWidth().height(14.dp))
+        io.github.nitrean.stitchyaid.ui.home.ThinProgress(t.fractionDone)
         Text(
             if (compact) "$percent% done · ${nf.format(t.totalStitches - t.doneStitches)} stitches to go"
             else "${nf.format(t.doneStitches)} of ${nf.format(t.totalStitches)} stitches done ($percent%)",
@@ -364,15 +384,18 @@ private fun LockButton(session: ChartSession, modifier: Modifier, short: Boolean
 
 /** A tall button with the icon above its word, for rows of controls. */
 @Composable
-private fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, highlighted: Boolean = false, onClick: () -> Unit) {
+internal fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, highlighted: Boolean = false, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 72.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp),
         colors = if (highlighted) ButtonDefaults.filledTonalButtonColors(
             containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary,
-        ) else ButtonDefaults.filledTonalButtonColors(),
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
+        ) else ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        border = if (highlighted) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.medium,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
@@ -405,12 +428,13 @@ private fun ColourList(session: ChartSession, modifier: Modifier, onPicked: () -
 @Composable
 private fun ColourRow(session: ChartSession, cp: ColorProgress, selected: Boolean, onClick: () -> Unit) {
     val entry = session.project.pattern.palette[cp.color]
-    val border = if (selected) BorderStroke(4.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    val border = if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .border(border, RoundedCornerShape(12.dp))
+            .border(border, RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClickLabel = if (selected) "Show all colours" else "Show only this colour", onClick = onClick)
             .semantics { this.selected = selected }
             .padding(10.dp),
@@ -476,8 +500,10 @@ private fun CurrentColour(session: ChartSession) {
                 }
                 LabelButton("All", null, { session.highlight = -1 }, outlined = true)
             } else {
+                Icon(Icons.Filled.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    "Tap a colour below to stitch only that colour. The others fade, and only it can be marked.",
+                    "Pick a colour below to work with it alone. The others fade, and only it can be marked.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -538,8 +564,9 @@ private fun CompactPlan(session: ChartSession, openPlan: () -> Unit) {
         Text(
             when {
                 session.pickingStart -> "Tap the square to start from"
-                step == null -> "Stitching plan"
-                else -> "Plan · Now: ${step.title} (${step.remaining} left)"
+                session.selectingArea -> if (session.areaCorner < 0) "Tap one corner of the area" else "Now tap the opposite corner"
+                step == null -> "Stitching plan · ${session.planSettings.strategy.short}"
+                else -> "${session.planSettings.strategy.short} · Now: ${step.title} (${step.remaining} left)"
             },
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

@@ -111,6 +111,8 @@ private val GRID_THIN = Color(0x55000000)
 private val GRID_THICK = Color(0xFF222222)
 private val RECENT = Color(0xFFE65100)
 private val PLAN = Color(0xFF7C3AED)
+private val AREA = Color(0xFF065F46)
+private val AREA_VEIL = Color(0x99F2F4F2)
 private const val NEXT_DOTS = 12
 private val RULER_BG = Color(0xEEFFFFFF)
 
@@ -331,6 +333,27 @@ fun ChartCanvas(
                 val rad = max(10f, scale * 0.7f)
                 drawCircle(Color.White, rad, c, style = Stroke(width = max(5f, scale * 0.2f)))
                 drawCircle(PLAN, rad, c, style = Stroke(width = max(3f, scale * 0.12f)))
+            }
+
+            // The working area: everything outside it is veiled, with a clear frame round it.
+            val ps = session.planSettings
+            if (ps.hasArea) {
+                val a = ps.area!!
+                val l = ox + a[0] * scale; val t = oy + a[1] * scale
+                val r = ox + (a[2] + 1) * scale; val b = oy + (a[3] + 1) * scale
+                val cl = ox; val ct = oy; val cr = ox + pattern.width * scale; val cb = oy + pattern.height * scale
+                drawRect(AREA_VEIL, Offset(cl, ct), Size(cr - cl, max(0f, t - ct)))
+                drawRect(AREA_VEIL, Offset(cl, b), Size(cr - cl, max(0f, cb - b)))
+                drawRect(AREA_VEIL, Offset(cl, t), Size(max(0f, l - cl), b - t))
+                drawRect(AREA_VEIL, Offset(r, t), Size(max(0f, cr - r), b - t))
+                drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(7f, scale * 0.24f)))
+                drawRect(AREA, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(4f, scale * 0.14f)))
+            }
+            val corner = session.areaCorner
+            if (session.selectingArea && corner >= 0) {
+                val x = corner % pattern.width; val y = corner / pattern.width
+                drawRect(AREA, Offset(ox + x * scale, oy + y * scale), Size(scale, scale), style = Stroke(width = max(5f, scale * 0.2f)))
+                drawCircle(AREA, max(6f, scale * 0.25f), Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
             }
 
             if (rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
