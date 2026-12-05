@@ -3,6 +3,6 @@
     <style name="Theme.StitchyAid" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
-    <color name="background">#FFFFFBF2</color>
-    <color name="icon_background">#FF0B4F8A</color>
+    <color name="background">#FFF3FAF6</color>
+    <color name="icon_background">#FF065F46</color>
 </resources>

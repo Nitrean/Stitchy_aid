@@ -1,6 +1,18 @@
 package io.github.nitrean.stitchyaid.ui.chart
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -100,6 +112,38 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         vm.updateView(ViewState(c.x, c.y, viewport.cellDp))
     }
 
+    // Full screen: the chart only, without the system bars. Back leaves full screen first.
+    BackHandler(enabled = session.fullScreen) { session.fullScreen = false }
+    DisposableEffect(session.fullScreen) {
+        val window = (view.context as? Activity)?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (session.fullScreen) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
+    if (session.fullScreen) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            ChartArea(vm, session, viewport, onViewChanged, Modifier.fillMaxSize())
+            Row(
+                Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                UndoButton(vm, session, Modifier)
+                Button(onClick = { session.fullScreen = false }, modifier = Modifier.heightIn(min = 72.dp)) {
+                    Icon(Icons.Filled.FullscreenExit, contentDescription = null, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Exit full screen", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        return
+    }
+
     AppScaffold(title = "${pattern.title}: Stitcher", onBack = vm::back, onHome = vm::home) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
@@ -108,7 +152,11 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
                 Row(Modifier.fillMaxSize()) {
                     ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight())
                     VerticalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-                    SidePanel(vm, session, viewport, onViewChanged, Modifier.width(panelWidth).fillMaxHeight())
+                    if (session.panelOpen) {
+                        SidePanel(vm, session, viewport, onViewChanged, Modifier.width(panelWidth).fillMaxHeight())
+                    } else {
+                        FoldedPanel(vm, session, Modifier.width(96.dp).fillMaxHeight())
+                    }
                 }
             } else {
                 // Narrow screens, such as a folded phone: chart on top, big controls below.
@@ -119,6 +167,19 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
                 }
             }
         }
+    }
+}
+
+/** The side panel folded away: a slim strip with the few buttons needed while stitching. */
+@Composable
+private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
+    Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        ControlButton("Panel", Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
+        ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.undo() }
+        ControlButton("Full", Icons.Filled.Fullscreen, Modifier.fillMaxWidth()) { session.fullScreen = true }
+        MarkModeButton(session, Modifier.fillMaxWidth())
+        TurnButton(vm, session, Modifier.fillMaxWidth())
+        LockButton(session, Modifier.fillMaxWidth(), short = true)
     }
 }
 
@@ -170,6 +231,10 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
 @Composable
 private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ControlButton("Hide panel", Icons.AutoMirrored.Filled.KeyboardArrowRight, Modifier.weight(1f)) { session.panelOpen = false }
+            ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
+        }
         ProgressSummary(session)
         CurrentColour(session)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,6 +266,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
             UndoButton(vm, session, Modifier.weight(1f))
             MarkModeButton(session, Modifier.weight(1f))
             ControlButton("Colours", Icons.Filled.Palette, Modifier.weight(1f)) { showColours = true }
+            ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
