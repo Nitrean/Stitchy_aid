@@ -194,8 +194,8 @@ private fun StartSpot(text: String, selected: Boolean, modifier: Modifier, onCli
 fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     val text = when {
         session.pickingStart -> "Tap the square where you want to start"
-        session.areaCorner < 0 -> "Tap one corner of the area you want to work on"
-        else -> "Now tap the opposite corner"
+        session.areaCorner < 0 -> "Tap one corner of the area: a line, a column, a 10 × 10 block or any size"
+        else -> "Now tap the opposite corner, or use the row, column or block of that square"
     }
     Surface(
         color = MaterialTheme.colorScheme.inverseSurface,
@@ -204,16 +204,28 @@ fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
         shadowElevation = 6.dp,
         modifier = modifier.widthIn(max = 640.dp),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (session.pickingStart) Icons.Filled.TouchApp else Icons.Filled.CropFree, contentDescription = null, modifier = Modifier.size(32.dp))
-            Spacer(Modifier.width(14.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(14.dp))
-            OutlinedButton(
-                onClick = vm::cancelChartTool,
-                modifier = Modifier.heightIn(min = 56.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.inverseOnSurface),
-            ) { Text("Cancel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface) }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (session.pickingStart) Icons.Filled.TouchApp else Icons.Filled.CropFree, contentDescription = null, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(14.dp))
+                OutlinedButton(
+                    onClick = vm::cancelChartTool,
+                    modifier = Modifier.heightIn(min = 56.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.inverseOnSurface),
+                ) { Text("Cancel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface) }
+            }
+            if (session.selectingArea && session.areaCorner >= 0) {
+                // Quick shapes from the square just tapped.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((label, kind) in listOf("This row" to "row", "This column" to "column", "10 × 10" to "block")) {
+                        Button(onClick = { vm.areaPreset(kind) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -262,6 +274,59 @@ fun WorkBy(vm: AppViewModel, session: ChartSession) {
                 }
             }
         }
+        if (s.hasArea) AreaThreads(vm, session)
+    }
+}
+
+/**
+ * Inside the working area: its threads, each with what's left, to pick one thread alone; where
+ * each thread parks for the next area; and a button to move on to the next area.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+fun AreaThreads(vm: AppViewModel, session: ChartSession) {
+    val pattern = session.project.pattern
+    val parkAt = session.parking.associateBy { it.color }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Threads in this area", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Tap one to stitch only that thread here. When a thread is done in the area, park it at its P flag: that's its next stitch outside the area.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (ac in session.areaColours) {
+                val entry = pattern.palette[ac.color]
+                val spot = parkAt[ac.color]
+                FilterChip(
+                    selected = session.highlight == ac.color,
+                    onClick = { session.highlight = if (session.highlight == ac.color) -1 else ac.color },
+                    label = {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            Text(entry.thread.label, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                when {
+                                    ac.left == 0 && spot != null -> "Done here · park at row ${spot.y + 1}, col ${spot.x + 1}"
+                                    ac.left == 0 -> "Done here · finish it off"
+                                    else -> "${ac.left} left here"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    },
+                    leadingIcon = { Swatch(entry.thread.rgb, entry.symbol, 28) },
+                    modifier = Modifier.heightIn(min = 56.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = vm::nextArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                Text("Next area", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            OutlinedButton(onClick = { session.showParking = !session.showParking }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                Text(if (session.showParking) "Hide P flags" else "Show P flags", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
     }
 }
 
@@ -282,6 +347,16 @@ fun AreaButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
             DropdownMenuItem(
                 text = { Text("Mark a new working area", style = MaterialTheme.typography.bodyLarge) },
                 onClick = { menu = false; vm.startAreaSelection() },
+                modifier = Modifier.heightIn(min = 60.dp),
+            )
+            DropdownMenuItem(
+                text = { Text("Next area along", style = MaterialTheme.typography.bodyLarge) },
+                onClick = { menu = false; vm.nextArea() },
+                modifier = Modifier.heightIn(min = 60.dp),
+            )
+            DropdownMenuItem(
+                text = { Text(if (session.showParking) "Hide parking flags" else "Show parking flags", style = MaterialTheme.typography.bodyLarge) },
+                onClick = { menu = false; session.showParking = !session.showParking },
                 modifier = Modifier.heightIn(min = 60.dp),
             )
             DropdownMenuItem(

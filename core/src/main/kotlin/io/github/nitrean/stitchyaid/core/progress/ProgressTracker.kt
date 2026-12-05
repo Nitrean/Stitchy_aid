@@ -13,9 +13,15 @@ data class ColorProgress(val color: Int, val total: Int, val done: Int) {
  * Keeps track of which stitches are finished, with unlimited undo.
  * Every change is one step that Undo reverses as a whole.
  */
-class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0), doneBackstitches: LongArray = LongArray(0)) {
+class ProgressTracker(
+    val pattern: Pattern,
+    doneCells: LongArray = LongArray(0),
+    doneBackstitches: LongArray = LongArray(0),
+    donePartials: LongArray = LongArray(0),
+) {
     private val done = CellSet(doneCells)
     private val doneBack = CellSet(doneBackstitches)
+    private val donePart = CellSet(donePartials)
     private val totals = pattern.stitchCounts()
     private val doneCounts = IntArray(pattern.palette.size)
     private val undoStack = ArrayDeque<Step>()
@@ -23,7 +29,7 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
     private val recent = ArrayDeque<Int>()
 
     /** One user action: the cells it changed and the value each had before. */
-    private class Step(val cells: IntArray, val before: BooleanArray, val backstitch: Boolean)
+    private class Step(val cells: IntArray, val before: BooleanArray, val kind: StitchKind)
 
     init {
         done.forEach { i ->
@@ -32,7 +38,7 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
         }
     }
 
-    constructor(project: Project) : this(project.pattern, project.doneCells, project.doneBackstitches) {
+    constructor(project: Project) : this(project.pattern, project.doneCells, project.doneBackstitches, project.donePartials) {
         recent.addAll(project.recentCells)
     }
 
@@ -42,12 +48,13 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
     fun isDone(cell: Int): Boolean = cell in done
     fun isDone(x: Int, y: Int): Boolean = pattern.index(x, y) in done
     fun isBackstitchDone(i: Int): Boolean = i in doneBack
+    fun isPartialDone(i: Int): Boolean = i in donePart
 
     /** Marks or unmarks [cells] as one undoable step. Empty cells are ignored. Returns true if anything changed. */
     fun mark(cells: IntArray, value: Boolean): Boolean {
         val changed = cells.filter { pattern.cells.getOrElse(it) { Pattern.EMPTY } >= 0 && isDone(it) != value }.distinct()
         if (changed.isEmpty()) return false
-        val step = Step(changed.toIntArray(), BooleanArray(changed.size) { !value }, backstitch = false)
+        val step = Step(changed.toIntArray(), BooleanArray(changed.size) { !value }, StitchKind.FULL)
         apply(step, forward = true)
         undoStack.addLast(step)
         redoStack.clear()
@@ -59,11 +66,35 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
 
     fun toggleBackstitch(i: Int): Boolean {
         if (i !in pattern.backstitches.indices) return false
-        val step = Step(intArrayOf(i), booleanArrayOf(isBackstitchDone(i)), backstitch = true)
+        push(Step(intArrayOf(i), booleanArrayOf(isBackstitchDone(i)), StitchKind.BACKSTITCH))
+        return true
+    }
+
+    /** Ticks off or un-ticks one half, quarter or three-quarter stitch, by index into [Pattern.partials]. */
+    fun togglePartial(i: Int): Boolean {
+        if (i !in pattern.partials.indices) return false
+        push(Step(intArrayOf(i), booleanArrayOf(isPartialDone(i)), StitchKind.PARTIAL))
+        return true
+    }
+
+    private fun push(step: Step) {
         apply(step, forward = true)
         undoStack.addLast(step)
         redoStack.clear()
-        return true
+    }
+
+    /** Is the stitch [hit] points at finished? */
+    fun isDone(hit: StitchHit): Boolean = when (hit.kind) {
+        StitchKind.FULL -> isDone(hit.index)
+        StitchKind.PARTIAL -> isPartialDone(hit.index)
+        StitchKind.BACKSTITCH -> isBackstitchDone(hit.index)
+    }
+
+    /** Flips the stitch [hit] points at. */
+    fun toggle(hit: StitchHit): Boolean = when (hit.kind) {
+        StitchKind.FULL -> toggle(hit.index)
+        StitchKind.PARTIAL -> togglePartial(hit.index)
+        StitchKind.BACKSTITCH -> toggleBackstitch(hit.index)
     }
 
     /**
@@ -108,8 +139,12 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
         for (k in step.cells.indices) {
             val i = step.cells[k]
             val value = if (forward) !step.before[k] else step.before[k]
-            if (step.backstitch) {
+            if (step.kind == StitchKind.BACKSTITCH) {
                 doneBack.set(i, value)
+                continue
+            }
+            if (step.kind == StitchKind.PARTIAL) {
+                donePart.set(i, value)
                 continue
             }
             if (done.set(i, value)) {
@@ -142,6 +177,11 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
 
     fun doneWords(): LongArray = done.toWords()
     fun doneBackstitchWords(): LongArray = doneBack.toWords()
+    fun donePartialWords(): LongArray = donePart.toWords()
+
+    /** Part stitches finished, out of [Pattern.partials]. */
+    val donePartialCount: Int get() = pattern.partials.indices.count { it in donePart }
+    val doneBackstitchCount: Int get() = pattern.backstitches.indices.count { it in doneBack }
 
     fun forEachDone(action: (Int) -> Unit) = done.forEach(action)
 
@@ -149,6 +189,7 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
     fun writeTo(project: Project, now: Long): Project = project.copy(
         doneCells = doneWords(),
         doneBackstitches = doneBackstitchWords(),
+        donePartials = donePartialWords(),
         recentCells = recentCells,
         lastColor = if (lastColor >= 0) lastColor else project.lastColor,
         updatedAt = now,

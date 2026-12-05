@@ -43,4 +43,19 @@ object History {
         for (d in history) { if (d.done > prev) n++; prev = d.done }
         return n
     }
+
+    /** Stitches done on [day] alone. */
+    fun doneOn(history: List<DayProgress>, day: Long): Int = (doneBy(history, day) - doneBy(history, day - 1)).coerceAtLeast(0)
+
+    /**
+     * Days in a row the daily [goal] was met. Today counts once it's met; until then the run
+     * up to yesterday still stands, so the count doesn't drop to 0 every morning.
+     */
+    fun goalStreak(history: List<DayProgress>, today: Long, goal: Int): Int {
+        if (goal <= 0) return 0
+        var day = if (doneOn(history, today) >= goal) today else today - 1
+        var n = 0
+        while (doneOn(history, day) >= goal && n < 3650) { n++; day-- }
+        return n
+    }
 }

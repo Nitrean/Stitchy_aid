@@ -198,6 +198,7 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                     }
                 }
             }
+            if (s.hasArea) item { AreaThreads(vm, session) }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text("Show the plan on the chart", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

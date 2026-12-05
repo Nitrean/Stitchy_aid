@@ -128,10 +128,13 @@ private val RULER_BG = Color(0xEEFFFFFF)
 fun ChartCanvas(
     session: ChartSession,
     viewport: ChartViewport,
-    onTapCell: (Int) -> Unit,
+    onTap: (x: Float, y: Float, reach: Float) -> Unit,
     onViewChanged: () -> Unit,
     onRotate: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    /** In swipe mode one finger marks the stitches it passes over; two fingers still move the chart. */
+    swipe: Boolean = false,
+    onSwipe: (IntArray) -> Unit = {},
 ) {
     val pattern = session.project.pattern
     val palette = remember(pattern) { ChartPalette(pattern) }
@@ -143,6 +146,8 @@ fun ChartCanvas(
     val rotation = session.rotation
     val canvasSize = canvasSizeFor(outer, rotation)
     val density = LocalDensity.current
+    // Stitches under the finger during a swipe, shown at once and marked as one step when the finger lifts.
+    var swiped by remember { mutableStateOf<List<Int>>(emptyList()) }
 
     // Turns a touch position on screen into a position on the (rotated) chart canvas.
     // Reads the current rotation every time, because gesture handlers outlive a single composition.
@@ -158,18 +163,50 @@ fun ChartCanvas(
         modifier
             .clipToBounds()
             .onSizeChanged { outer = it }
-            .pointerInput(locked) {
-                if (locked) return@pointerInput
+            .pointerInput(locked, swipe) {
+                if (locked && !swipe) return@pointerInput
                 awaitEachGesture {
                     var rotationSum = 0f
                     var rotating = false
                     var pastSlop = false
                     var zoomSum = 1f
                     var panSum = Offset.Zero
-                    awaitFirstDown(requireUnconsumed = false)
+                    var swiping = false
+                    var multi = false
+                    var lastCell: Pair<Int, Int>? = null
+                    val path = LinkedHashSet<Int>()
+                    val first = awaitFirstDown(requireUnconsumed = false)
                     do {
                         val event = awaitPointerEvent()
                         val cancelled = event.changes.any { it.isConsumed }
+                        if (event.changes.count { it.pressed } >= 2) multi = true
+                        if (!cancelled && swipe && !multi && !rotating && viewport.cellDp >= MIN_TAP_CELL_DP) {
+                            // One finger in swipe mode: mark along the path instead of moving the chart.
+                            val change = event.changes.firstOrNull { it.id == first.id } ?: event.changes.first()
+                            if (!swiping && (change.position - first.position).getDistance() > viewConfiguration.touchSlop) {
+                                swiping = true
+                                lastCell = viewport.cellAt(toLocal(first.position))
+                                lastCell?.let { path += pattern.index(it.first, it.second) }
+                            }
+                            if (swiping) {
+                                val now = viewport.cellAt(toLocal(change.position))
+                                val from = lastCell
+                                if (now != null) {
+                                    val cells = if (from == null) listOf(now) else io.github.nitrean.stitchyaid.core.progress.StitchHits.cellsAlong(from.first, from.second, now.first, now.second)
+                                    for ((x, y) in cells) if (pattern.inBounds(x, y)) path += pattern.index(x, y)
+                                    lastCell = now
+                                    swiped = path.toList()
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+                        }
+                        if (swiping) {
+                            // A second finger came down mid-swipe: keep what was swiped, then let the chart move.
+                            if (path.isNotEmpty()) onSwipe(path.toIntArray())
+                            path.clear(); swiped = emptyList(); swiping = false
+                        }
+                        if (!cancelled && locked) continue
                         if (!cancelled) {
                             val zoom = event.calculateZoom()
                             val turn = event.calculateRotation()
@@ -204,6 +241,10 @@ fun ChartCanvas(
                             }
                         }
                     } while (!cancelled && event.changes.any { it.pressed })
+                    if (path.isNotEmpty()) {
+                        onSwipe(path.toIntArray())
+                        swiped = emptyList()
+                    }
                     if (rotating) {
                         // Snap to straight, sideways or upside down when close.
                         val r = session.rotation
@@ -214,17 +255,22 @@ fun ChartCanvas(
             }
             .pointerInput(pattern) {
                 detectTapGestures { pos ->
-                    val cell = viewport.cellAt(toLocal(pos)) ?: return@detectTapGestures
+                    val local = toLocal(pos)
+                    val cell = viewport.cellAt(local) ?: return@detectTapGestures
                     if (viewport.cellDp < MIN_TAP_CELL_DP) {
                         // Too small to hit the right stitch with a finger: bring it closer first.
                         viewport.zoomToCell(cell.first + 0.5f, cell.second + 0.5f, COMFORTABLE_CELL_DP)
                         onViewChanged()
                     } else {
-                        onTapCell(pattern.index(cell.first, cell.second))
+                        // Where in the square the finger landed decides between a full, part or backstitch.
+                        val fx = (local.x - viewport.offsetX) / viewport.scale
+                        val fy = (local.y - viewport.offsetY) / viewport.scale
+                        val reach = (LINE_REACH_DP / viewport.cellDp).coerceIn(0.12f, 0.3f)
+                        onTap(fx, fy, reach)
                     }
                 }
             }
-            .semantics { contentDescription = "Pattern chart. Tap a stitch to mark it done. Pinch to zoom, twist with two fingers to turn." },
+            .semantics { contentDescription = if (swipe) "Pattern chart. Swipe with one finger to mark stitches along a row. Move the chart with two fingers." else "Pattern chart. Tap a stitch to mark it done. Pinch to zoom, twist with two fingers to turn." },
         contentAlignment = Alignment.Center,
     ) {
         if (canvasSize.width == 0 || canvasSize.height == 0) return@Box
@@ -267,11 +313,11 @@ fun ChartCanvas(
                 )
             } else {
                 drawCells(pattern, tracker, palette, highlight, scale, ox, oy, x0, y0, x1, y1)
-                drawPartials(pattern, palette, highlight, scale, ox, oy)
+                drawPartials(pattern, tracker, palette, highlight, scale, ox, oy)
             }
 
             if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1)
-            drawBackstitches(pattern, palette, highlight, scale, ox, oy)
+            drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy)
 
             val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
             if (showSymbols) {
@@ -349,6 +395,28 @@ fun ChartCanvas(
                 drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(7f, scale * 0.24f)))
                 drawRect(AREA, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(4f, scale * 0.14f)))
             }
+            // Parking: a flag in the thread's colour where each thread waits for the next area.
+            if (ps.hasArea && session.showParking) {
+                val rad = max(8f, scale * 0.42f)
+                for (spot in session.parking) {
+                    val c = Offset(ox + (spot.x + 0.5f) * scale, oy + (spot.y + 0.5f) * scale)
+                    drawCircle(Color.White, rad * 1.25f, c)
+                    drawCircle(palette.done[spot.color], rad, c)
+                    drawCircle(Color.Black, rad, c, style = Stroke(width = max(2f, scale * 0.06f)))
+                    val ptext = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD; textSize = rad * 1.3f
+                        color = if (ColorMath.luminance(pattern.palette[spot.color].thread.rgb) > 0.35) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    }
+                    if (rotation == 0f) drawContext.canvas.nativeCanvas.drawText("P", c.x, c.y - (ptext.ascent() + ptext.descent()) / 2f, ptext)
+                }
+            }
+            if (swiped.isNotEmpty()) {
+                val stroke = Stroke(width = max(4f, scale * 0.16f))
+                for (i in swiped) {
+                    val x = i % pattern.width; val y = i / pattern.width
+                    drawRect(PLAN, Offset(ox + x * scale, oy + y * scale), Size(scale, scale), style = stroke)
+                }
+            }
             val corner = session.areaCorner
             if (session.selectingArea && corner >= 0) {
                 val x = corner % pattern.width; val y = corner / pattern.width
@@ -405,11 +473,16 @@ private fun DrawScope.drawCells(
     }
 }
 
-private fun DrawScope.drawPartials(pattern: Pattern, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float) {
+private fun DrawScope.drawPartials(pattern: Pattern, tracker: ProgressTracker, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float) {
     if (pattern.partials.isEmpty()) return
     val half = scale / 2f
-    for (p in pattern.partials) {
-        val color = if (highlight >= 0 && p.color != highlight) DIM else palette.done[p.color]
+    for ((i, p) in pattern.partials.withIndex()) {
+        // Like full stitches: pale until ticked off, then the real thread colour.
+        val color = when {
+            highlight >= 0 && p.color != highlight -> DIM
+            tracker.isPartialDone(i) -> palette.done[p.color]
+            else -> palette.todo[p.color]
+        }
         val left = ox + p.x * scale
         val top = oy + p.y * scale
         when (p.kind) {
@@ -448,13 +521,23 @@ private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Fl
     drawLine(RECENT, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = thick)
 }
 
-private fun DrawScope.drawBackstitches(pattern: Pattern, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float) {
+private fun DrawScope.drawBackstitches(pattern: Pattern, tracker: ProgressTracker, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float) {
     if (pattern.backstitches.isEmpty() && pattern.knots.isEmpty()) return
     clipRect {
         val width = max(3f, scale * 0.14f)
-        for (b in pattern.backstitches) {
+        // Backstitch still to do is dashed; once ticked off it is a solid line.
+        val dashes = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(max(6f, scale * 0.3f), max(4f, scale * 0.18f)))
+        for ((i, b) in pattern.backstitches.withIndex()) {
+            val done = tracker.isBackstitchDone(i)
             val color = if (highlight >= 0 && b.color != highlight) DIM else palette.done[b.color]
-            drawLine(color, Offset(ox + b.x1 * scale, oy + b.y1 * scale), Offset(ox + b.x2 * scale, oy + b.y2 * scale), strokeWidth = width, cap = StrokeCap.Round)
+            val a = Offset(ox + b.x1 * scale, oy + b.y1 * scale)
+            val e = Offset(ox + b.x2 * scale, oy + b.y2 * scale)
+            if (done) {
+                drawLine(color, a, e, strokeWidth = width, cap = StrokeCap.Round)
+            } else {
+                drawLine(Color.White, a, e, strokeWidth = width * 0.9f, cap = StrokeCap.Round)
+                drawLine(color, a, e, strokeWidth = width, cap = StrokeCap.Butt, pathEffect = dashes)
+            }
         }
         for (k in pattern.knots) {
             val color = if (highlight >= 0 && k.color != highlight) DIM else palette.done[k.color]
@@ -501,4 +584,6 @@ private const val MAX_RECTS = 40_000L
 private const val RECENT_OUTLINED = 8
 private const val ROTATE_START_DEGREES = 15f
 private const val SNAP_DEGREES = 10f
+/** How close, in dp, a tap must be to a backstitch line to tick the line rather than the square. */
+private const val LINE_REACH_DP = 9f
 
