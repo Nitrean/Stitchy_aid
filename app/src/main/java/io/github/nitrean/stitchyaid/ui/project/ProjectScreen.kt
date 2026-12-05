@@ -1,5 +1,7 @@
 package io.github.nitrean.stitchyaid.ui.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,12 +24,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,6 +59,7 @@ import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
 import io.github.nitrean.stitchyaid.core.progress.History
+import io.github.nitrean.stitchyaid.core.progress.PartPlacement
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
@@ -80,6 +88,12 @@ private class ProjectFacts(p: Project) {
     val thisWeek = weeks.last()
     val streak = History.streak(p.history, today)
     val days = History.daysStitched(p.history)
+    val todayDone = History.doneOn(p.history, today)
+    val goalStreak = History.goalStreak(p.history, today, p.dailyGoal)
+    val parts = p.pattern.partials.size
+    val partsDone = tracker.donePartialCount
+    val lines = p.pattern.backstitches.size
+    val linesDone = tracker.doneBackstitchCount
 }
 
 /**
@@ -114,7 +128,7 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
                         Modifier.weight(0.58f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Figures(p, facts)
+                        Figures(vm, p, facts)
                     }
                 }
             } else {
@@ -123,7 +137,7 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Overview(vm, p, facts, onPreview = { preview = true }, onBin = { toBin = true })
-                    Figures(p, facts)
+                    Figures(vm, p, facts)
                 }
             }
         }
@@ -177,6 +191,144 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
     Text(ProjectInfo.sizeText(p) + " · ${p.pattern.fabricCount}-count fabric", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (p.pattern.designer.isNotBlank()) Text("Designed by ${p.pattern.designer}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (p.pattern.notes.isNotBlank()) Text(p.pattern.notes, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    StitchAlong(vm, p)
+}
+
+/** Today's stitches against the stitcher's own daily goal, which they set here with big buttons. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
+    val nf = NumberFormat.getIntegerInstance()
+    var editing by remember { mutableStateOf(false) }
+    val goal = p.dailyGoal
+    Panel(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Flag, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Daily goal", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { editing = !editing }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                Text(if (editing) "Done" else if (goal > 0) "Change" else "Set a goal", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (goal > 0) {
+            val met = facts.todayDone >= goal
+            Text(
+                if (met) "Goal met today: ${nf.format(facts.todayDone)} stitches. Well done!"
+                else "Today: ${nf.format(facts.todayDone)} of ${nf.format(goal)} stitches",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.height(8.dp))
+            ThinProgress((facts.todayDone.toFloat() / goal).coerceAtMost(1f))
+            if (facts.goalStreak > 0) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Goal met ${facts.goalStreak} day${if (facts.goalStreak == 1) "" else "s"} in a row",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else if (!editing) {
+            Text(
+                "Pick how many stitches you'd like to do each day, and see how today is going.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (editing) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedButton(onClick = { vm.setDailyGoal(p.id, (goal - 10).coerceAtLeast(0)) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                    Text("− 10", style = MaterialTheme.typography.titleMedium)
+                }
+                Text(if (goal == 0) "No goal" else "${nf.format(goal)} a day", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { vm.setDailyGoal(p.id, goal + 10) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                    Text("+ 10", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (n in listOf(25, 50, 100, 200, 500)) {
+                    FilterChip(
+                        selected = goal == n,
+                        onClick = { vm.setDailyGoal(p.id, n) },
+                        label = { Text(n.toString(), style = MaterialTheme.typography.labelLarge) },
+                        modifier = Modifier.heightIn(min = 52.dp),
+                    )
+                }
+                if (goal > 0) {
+                    FilterChip(selected = false, onClick = { vm.setDailyGoal(p.id, 0) }, label = { Text("No goal", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Stitch-alongs: the designer sends the pattern in parts. Each new part is added to this
+ * project, so the chart grows and finished stitches stay finished.
+ */
+@Composable
+private fun StitchAlong(vm: AppViewModel, p: Project) {
+    var choosing by remember { mutableStateOf(false) }
+    var placement by remember { mutableStateOf(PartPlacement.AUTO) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.addPart(p.id, uri, placement)
+    }
+    SectionTitle("Stitch-along")
+    Panel(modifier = Modifier.fillMaxWidth()) {
+        if (p.parts.isEmpty()) {
+            Text(
+                "Stitching a pattern that comes out in parts? Add each new part here. The chart grows, and everything you've stitched stays marked.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text("Part 1: ${p.sourceFileName.ifBlank { "the first part" }}", style = MaterialTheme.typography.bodyLarge)
+            p.parts.forEachIndexed { i, part ->
+                Spacer(Modifier.height(6.dp))
+                Text("Part ${i + 2}: ${part.name}", style = MaterialTheme.typography.bodyLarge)
+                Text(part.how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Add the next part", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text("Where does the new part go?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (pl in PartPlacement.entries) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { placement = pl }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = placement == pl, onClick = { placement = pl })
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(pl.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(pl.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { choosing = false; picker.launch(arrayOf("*/*")) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                    Text("Choose the file")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { choosing = false }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 private fun planText(p: Project): String {
@@ -201,7 +353,7 @@ private object CountHelper {
 /** Completion, counts, the weeks, and the colours. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun Figures(p: Project, facts: ProjectFacts) {
+private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     val nf = NumberFormat.getIntegerInstance()
     Panel(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -216,7 +368,19 @@ private fun Figures(p: Project, facts: ProjectFacts) {
             "${nf.format(facts.done)} of ${nf.format(facts.total)} stitches · ${nf.format(facts.total - facts.done)} to go",
             style = MaterialTheme.typography.bodyLarge,
         )
+        if (facts.parts > 0 || facts.lines > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                listOfNotNull(
+                    if (facts.parts > 0) "Part stitches ${nf.format(facts.partsDone)} of ${nf.format(facts.parts)}" else null,
+                    if (facts.lines > 0) "Backstitch ${nf.format(facts.linesDone)} of ${nf.format(facts.lines)} lines" else null,
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
+    DailyGoal(vm, p, facts)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
         val m = Modifier.weight(1f).widthIn(min = 150.dp)
         Figure("Colours finished", "${facts.finishedColours} of ${facts.colours.size}", m)

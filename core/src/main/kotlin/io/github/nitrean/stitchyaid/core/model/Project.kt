@@ -11,6 +11,8 @@ data class Project(
     val doneCells: LongArray = LongArray(0),
     /** Finished backstitch lines, by index into [Pattern.backstitches]. */
     val doneBackstitches: LongArray = LongArray(0),
+    /** Finished half, quarter and three-quarter stitches, by index into [Pattern.partials]. */
+    val donePartials: LongArray = LongArray(0),
     val createdAt: Long,
     val updatedAt: Long,
     val view: ViewState = ViewState(),
@@ -25,6 +27,10 @@ data class Project(
     val plan: io.github.nitrean.stitchyaid.core.plan.PlanSettings = io.github.nitrean.stitchyaid.core.plan.PlanSettings(),
     /** Stitches done by the end of each day something was stitched, oldest first: for progress over the weeks. */
     val history: List<DayProgress> = emptyList(),
+    /** Stitches the stitcher wants to do each day; 0 means no goal. */
+    val dailyGoal: Int = 0,
+    /** Stitch-along parts added to this project after the first, oldest first. */
+    val parts: List<PartInfo> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -44,3 +50,7 @@ data class ViewState(
 /** How many stitches were done in total by the end of [day] (days since 1 January 1970, local time). */
 @Serializable
 data class DayProgress(val day: Long, val done: Int)
+
+/** One stitch-along part added to a project: its file name, when it was added, and where it went. */
+@Serializable
+data class PartInfo(val name: String, val addedAt: Long, val how: String)

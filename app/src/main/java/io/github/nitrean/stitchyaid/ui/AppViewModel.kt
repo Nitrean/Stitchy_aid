@@ -51,7 +51,7 @@ sealed interface Screen {
 }
 
 /** How a tap on the chart marks stitches. */
-enum class MarkMode(val label: String) { ONE("One stitch"), AREA("Whole patch") }
+enum class MarkMode(val label: String) { ONE("One stitch"), SWIPE("Swipe a row"), AREA("Whole patch") }
 
 /** A short message shown in a big, clear box that stays until the person taps OK. */
 data class Notice(val title: String, val text: String)
@@ -102,6 +102,14 @@ class ChartSession(project: Project) {
     var areaCorner by mutableIntStateOf(-1)
     /** "How would you like to stitch?" for a pattern that hasn't been started. */
     var showStartGuide by mutableStateOf(false)
+
+    /** Where each thread used in the working area waits for the next area (parking). */
+    var parking by mutableStateOf<List<io.github.nitrean.stitchyaid.core.plan.ParkSpot>>(emptyList())
+        internal set
+    /** Threads used in the working area, with how many stitches each has left there. */
+    var areaColours by mutableStateOf<List<io.github.nitrean.stitchyaid.core.plan.AreaColour>>(emptyList())
+        internal set
+    var showParking by mutableStateOf(true)
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -299,13 +307,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * against a picture of each page. True when the pattern was added; false to use the scanner.
      */
     private suspend fun readPdfExactly(bytes: ByteArray, name: String?): Boolean {
+        val (pattern, summary) = readPdfPattern(bytes, name) ?: return false
+        addProject(PatternImporter.newProject(pattern, System.currentTimeMillis(), name))
+        notice = Notice("Pattern read from the PDF", summary)
+        return true
+    }
+
+    /** The pattern in a designer's PDF and a few words on how it was read, or null when only the scanner can read it. */
+    private suspend fun readPdfPattern(bytes: ByteArray, name: String?): Pair<io.github.nitrean.stitchyaid.core.model.Pattern, String>? {
         val ctx = getApplication<Application>()
         busyText = "Reading the PDF…"
         val title = PatternImporter.titleFrom(name)
         val result = withContext(Dispatchers.Default) {
             val doc = io.github.nitrean.stitchyaid.data.PdfVector.read(ctx, bytes) ?: return@withContext null
             io.github.nitrean.stitchyaid.core.pdf.PdfChartReader.read(doc.pages, title, doc.text)?.let { it to doc }
-        } ?: return false
+        } ?: return null
         val (read, doc) = result
         busyText = "Checking the chart…"
         // The picture check: render each chart page and compare it with what was read from the drawing.
@@ -329,11 +345,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 "Opening the scanner instead",
                 "Needlework read this PDF's drawing, but it didn't match the picture of the page closely enough (${(agreement * 100).toInt()}%). The scanner will read it from the picture instead.",
             )
-            return false
+            return null
         }
-        addProject(PatternImporter.newProject(read.pattern, System.currentTimeMillis(), name))
-        notice = Notice("Pattern read from the PDF", read.report.summary())
-        return true
+        return read.pattern to read.report.summary()
+    }
+
+    /**
+     * Stitch-alongs: reads the next part from a file and adds it to project [id]. Finished
+     * stitches stay finished. Pattern files and designer PDFs work; a part that is only a picture
+     * has to be scanned first.
+     */
+    fun addPart(id: String, uri: Uri, placement: io.github.nitrean.stitchyaid.core.progress.PartPlacement) {
+        viewModelScope.launch {
+            busyText = "Adding the new part…"
+            try {
+                if (chart?.project?.id == id) { saveNow(); chart = null }
+                val project = projects.firstOrNull { it.id == id } ?: return@launch
+                val (bytes, name) = readUri(uri)
+                if (bytes == null) {
+                    notice = Notice("Couldn't open the file", "This file could not be opened. It may be too large, or it was moved.")
+                    return@launch
+                }
+                val part: io.github.nitrean.stitchyaid.core.model.Pattern? = when (val result = withContext(Dispatchers.Default) { PatternImporter.import(bytes, name) }) {
+                    is ImportResult.Success -> result.project.pattern
+                    is ImportResult.OpenInScanner -> if (result.kind == FileKind.PDF) readPdfPattern(bytes, name)?.first else null
+                    else -> null
+                }
+                if (part == null) {
+                    if (notice == null) notice = Notice(
+                        "Couldn't add this part",
+                        "Needlework can add parts from pattern files and designer PDFs. This file is a picture or a scanned page: scan it as a new pattern first, or ask the designer for the PDF.",
+                    )
+                    return@launch
+                }
+                val now = System.currentTimeMillis()
+                val merged = withContext(Dispatchers.Default) { io.github.nitrean.stitchyaid.core.progress.PartMerger.add(project, part, placement, now) }
+                val updated = merged.project.copy(
+                    parts = project.parts + io.github.nitrean.stitchyaid.core.model.PartInfo(name ?: "Part ${project.parts.size + 2}", now, merged.how),
+                )
+                repo.save(updated)
+                projects = projects.map { if (it.id == id) updated else it }
+                notice = Notice(
+                    "Part added",
+                    "${merged.how}. ${merged.added} new stitches; everything you had finished is still marked. The chart is now ${updated.pattern.width} × ${updated.pattern.height}.",
+                )
+            } catch (e: Exception) {
+                notice = Notice("Couldn't add this part", "Something went wrong while adding the part. Your project is unchanged.")
+            } finally {
+                busyText = null
+            }
+        }
+    }
+
+    /** The number of stitches the stitcher wants to do each day on project [id]; 0 for none. */
+    fun setDailyGoal(id: String, goal: Int) {
+        updateProject(id) { it.copy(dailyGoal = goal.coerceIn(0, 100_000), updatedAt = System.currentTimeMillis()) }
     }
 
     /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
@@ -482,6 +548,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Stitching --------------------------------------------------------
 
+    /**
+     * A tap on the chart at ([fx], [fy]) in squares. Picks the backstitch line, part stitch or full
+     * stitch under the finger; tools such as "pick the start" only need the square.
+     */
+    fun tapChart(fx: Float, fy: Float, reach: Float) {
+        val c = chart ?: return
+        val p = c.project.pattern
+        val x = kotlin.math.floor(fx).toInt()
+        val y = kotlin.math.floor(fy).toInt()
+        if (c.pickingStart || c.selectingArea || c.markMode == MarkMode.AREA) {
+            if (p.inBounds(x, y)) toggleCell(p.index(x, y))
+            return
+        }
+        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight) ?: return
+        if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) {
+            toggleCell(hit.index)
+        } else if (c.tracker.toggle(hit)) {
+            changed(c)
+        }
+    }
+
+    /** A swipe went over [cells]: mark them all (or unmark them, if the first was done) as one step. */
+    fun swipeCells(cells: IntArray) {
+        val c = chart ?: return
+        if (cells.isEmpty()) return
+        val p = c.project.pattern
+        val keep = cells.filter { i -> val col = p.cells.getOrElse(i) { -1 }; col >= 0 && (c.highlight < 0 || col == c.highlight) }
+        val firstFilled = keep.firstOrNull() ?: return
+        if (c.tracker.mark(keep.toIntArray(), !c.tracker.isDone(firstFilled))) changed(c)
+    }
+
     fun toggleCell(cell: Int) {
         val c = chart ?: return
         val w = c.project.pattern.width
@@ -537,6 +634,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.selectingArea = true
     }
 
+    /** While marking the area: use the row, column or 10 × 10 block of the first square tapped. */
+    fun areaPreset(kind: String) {
+        val c = chart ?: return
+        val p = c.project.pattern
+        val cell = c.areaCorner.takeIf { it >= 0 } ?: (c.tracker.recentCells.lastOrNull() ?: p.index(p.width / 2, p.height / 2))
+        val area = when (kind) {
+            "row" -> io.github.nitrean.stitchyaid.core.plan.Parking.rowAt(p, cell)
+            "column" -> io.github.nitrean.stitchyaid.core.plan.Parking.columnAt(p, cell)
+            else -> io.github.nitrean.stitchyaid.core.plan.Parking.blockAt(p, cell)
+        }
+        c.selectingArea = false
+        c.areaCorner = -1
+        updatePlan(c.planSettings.copy(area = area, focus = null, skipped = emptyList(), confirmed = true))
+    }
+
+    /** Moves the working area to the next one of the same size: to the right, then down. */
+    fun nextArea() {
+        val c = chart ?: return
+        val area = c.planSettings.area ?: return
+        val next = io.github.nitrean.stitchyaid.core.plan.Parking.nextArea(c.project.pattern, area) ?: return
+        updatePlan(c.planSettings.copy(area = next, focus = null, skipped = emptyList()))
+    }
+
     fun cancelChartTool() {
         val c = chart ?: return
         c.pickingStart = false
@@ -584,6 +704,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             StitchPlanner.plan(pattern, { it in set }, settings, last, colour)
         }
         c.plan = steps
+        val area = settings.area
+        if (settings.hasArea && area != null) {
+            val (spots, colours) = withContext(Dispatchers.Default) {
+                val set = io.github.nitrean.stitchyaid.core.progress.CellSet(done)
+                io.github.nitrean.stitchyaid.core.plan.Parking.spots(pattern, area) { it in set } to
+                    io.github.nitrean.stitchyaid.core.plan.Parking.coloursIn(pattern, area) { it in set }
+            }
+            c.parking = spots
+            c.areaColours = colours
+        } else {
+            c.parking = emptyList()
+            c.areaColours = emptyList()
+        }
     }
 
     fun setRotation(degrees: Float) {

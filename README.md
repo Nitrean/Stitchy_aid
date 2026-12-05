@@ -5,6 +5,16 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.3
+
+- **Designer PDFs read exactly.** Needlework reads the chart from what the PDF draws (squares, symbols, lines and the key), not from a picture of it. Three separate ways of finding the grid have to agree, symbols and colours are checked against each other, and the result is compared with a picture of each page. When they don't agree, or the PDF is only a scan, the picture scanner takes over.
+- **Charts over several pages are joined.** Pages are put together by their printed row and column numbers, and checked against the rows the designer repeats at page edges, so a wrong number is caught.
+- **Parking in your working area.** Mark any working area (one row, one column, a 10 × 10 block or any size; after the first tap there are quick buttons for row, column and 10 × 10). The panel lists the threads in that area with what's left of each, so you can stitch one thread alone. A P flag shows where each thread parks: its next stitch outside the area. "Next area" moves on to the next area of the same size.
+- **Tick off part stitches and backstitch.** Tap a half, quarter or three-quarter stitch, or a backstitch line, to mark it done. Backstitch still to do is dashed; done is solid. Undo works for all of them.
+- **Swipe to mark.** The mark button now cycles One, Swipe and Patch. In Swipe, one finger marks every stitch it passes over (one Undo takes the whole swipe back), and two fingers still move the chart.
+- **Daily goal** in the project view: set how many stitches you'd like to do each day and see today's count and how many days in a row you met it.
+- **Stitch-alongs** in the project view: "Add the next part" adds a new part to the same project. Needlework finds where it joins (or you say below, to the right or on top), reuses threads you already have, and keeps all your progress.
+
 ## Version 1.2
 
 - **A fresh, clean look:** white paper, soft grey panels and one calm emerald colour, with big

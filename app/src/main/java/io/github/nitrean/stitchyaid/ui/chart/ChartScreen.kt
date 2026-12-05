@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
@@ -206,7 +207,10 @@ private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modif
 @Composable
 private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        ChartCanvas(session, viewport, onTapCell = vm::toggleCell, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize())
+        ChartCanvas(
+            session, viewport, onTap = vm::tapChart, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
+            swipe = session.markMode == MarkMode.SWIPE, onSwipe = vm::swipeCells,
+        )
         if (session.pickingStart || session.selectingArea) {
             ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         } else if (session.showWelcome) {
@@ -526,18 +530,24 @@ private fun ColourListHeader(session: ChartSession) {
     }
 }
 
-/** Switches between marking one stitch per tap and a whole same-colour patch per tap. */
+/** Cycles how marking works: one stitch per tap, swipe along a row, or a whole same-colour patch per tap. */
 @Composable
 private fun MarkModeButton(session: ChartSession, modifier: Modifier) {
-    val area = session.markMode == MarkMode.AREA
+    val mode = session.markMode
     ControlButton(
-        text = if (area) "Patch" else "One",
-        icon = if (area) Icons.Filled.FormatColorFill else Icons.Filled.TouchApp,
+        text = when (mode) { MarkMode.ONE -> "One"; MarkMode.SWIPE -> "Swipe"; MarkMode.AREA -> "Patch" },
+        icon = when (mode) { MarkMode.ONE -> Icons.Filled.TouchApp; MarkMode.SWIPE -> Icons.Filled.Swipe; MarkMode.AREA -> Icons.Filled.FormatColorFill },
         modifier = modifier.semantics {
-            contentDescription = if (area) "Each tap marks a whole patch of one colour. Tap to mark one stitch at a time." else "Each tap marks one stitch. Tap to mark whole patches."
+            contentDescription = when (mode) {
+                MarkMode.ONE -> "Each tap marks one stitch. Tap to swipe along rows instead."
+                MarkMode.SWIPE -> "Swipe with one finger to mark stitches; move the chart with two fingers. Tap to mark whole patches instead."
+                MarkMode.AREA -> "Each tap marks a whole patch of one colour. Tap to mark one stitch at a time."
+            }
         },
-        highlighted = area,
-    ) { session.markMode = if (area) MarkMode.ONE else MarkMode.AREA }
+        highlighted = mode != MarkMode.ONE,
+    ) {
+        session.markMode = when (mode) { MarkMode.ONE -> MarkMode.SWIPE; MarkMode.SWIPE -> MarkMode.AREA; MarkMode.AREA -> MarkMode.ONE }
+    }
 }
 
 /** Turns the chart a quarter turn; a long twist with two fingers turns it freely. */
