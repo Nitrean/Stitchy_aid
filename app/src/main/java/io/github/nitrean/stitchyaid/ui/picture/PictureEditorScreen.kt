@@ -90,6 +90,7 @@ fun PictureEditorScreen(vm: AppViewModel, session: PictureSession) {
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
+            val previewHeight = maxHeight * 0.42f
             if (wide) {
                 val panel = if (maxWidth >= 900.dp) 420.dp else 360.dp
                 Row(Modifier.fillMaxSize()) {
@@ -99,7 +100,7 @@ fun PictureEditorScreen(vm: AppViewModel, session: PictureSession) {
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    PreviewArea(session, Modifier.fillMaxWidth().height(maxHeight * 0.42f))
+                    PreviewArea(session, Modifier.fillMaxWidth().height(previewHeight))
                     HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
                     Controls(vm, session, Modifier.fillMaxWidth().weight(1f))
                 }
