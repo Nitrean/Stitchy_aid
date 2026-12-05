@@ -7,8 +7,8 @@ import java.util.UUID
 /** What happened when a file was imported. Every message is plain language. */
 sealed interface ImportResult {
     data class Success(val project: Project) : ImportResult
-    /** A picture or PDF: it opens in the picture editor, which turns it into a pattern. */
-    data class OpenInPictureEditor(val kind: FileKind) : ImportResult
+    /** A picture or PDF of a pattern: it opens in the pattern scanner, which reads the chart. */
+    data class OpenInScanner(val kind: FileKind) : ImportResult
     data class NotYetSupported(val kind: FileKind) : ImportResult {
         val message: String get() = when (kind) {
             FileKind.PCSTITCH -> "This is a PCStitch pattern, which Needlework can't open yet. Whoever has PCStitch can save it for you: File, then Export, then \"OXS\". Then add that file here."
@@ -36,10 +36,10 @@ object ImportFormats {
             "Open Cross Stitch files from Pattern Keeper, KG-Chart, Ursa, Cross Stitch Saga, Stitch Fiddle and others",
             listOf("oxs", "xml"), listOf("application/xml", "text/xml", "application/octet-stream")),
         ImportFormat(FileKind.PDF, "PDF pattern",
-            "Pick the chart page and turn it into a stitchable pattern",
+            "The scanner finds the chart page and the colour key",
             listOf("pdf"), listOf("application/pdf")),
-        ImportFormat(FileKind.IMAGE, "Picture or pixel art",
-            "Photos, drawings and pixel art (JPG, PNG, WebP, GIF, BMP, HEIC)",
+        ImportFormat(FileKind.IMAGE, "Photo of a pattern",
+            "Photos and screenshots of a chart (JPG, PNG, WebP, GIF, BMP, HEIC)",
             listOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic"), listOf("image/*")),
         ImportFormat(FileKind.CSV_GRID, "Colour grid spreadsheet (.csv)",
             "A chart saved as a spreadsheet, one DMC number per cell",
@@ -72,7 +72,7 @@ object PatternImporter {
                     val p = ProjectCodec.decode(bytes.toString(Charsets.UTF_8))
                     ImportResult.Success(p.copy(id = UUID.randomUUID().toString(), deletedAt = null, updatedAt = now))
                 }
-                FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInPictureEditor(kind)
+                FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInScanner(kind)
                 FileKind.UNKNOWN -> ImportResult.Failed("Needlework doesn't recognise this file. Try a cross stitch pattern file, a PDF pattern or a picture.")
                 else -> ImportResult.NotYetSupported(kind)
             }

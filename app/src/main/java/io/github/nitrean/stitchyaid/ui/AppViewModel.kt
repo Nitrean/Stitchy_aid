@@ -18,9 +18,10 @@ import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
-import io.github.nitrean.stitchyaid.data.ImageLoader
 import io.github.nitrean.stitchyaid.data.ThreadInventory
-import io.github.nitrean.stitchyaid.ui.picture.PictureSession
+import io.github.nitrean.stitchyaid.ui.scan.ScanSession
+import androidx.core.content.FileProvider
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -31,13 +32,14 @@ import kotlinx.coroutines.withContext
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
     data object Home : Screen
-    /** Add a pattern: any file (the app works out what it is), a picture, or a demo. */
+    /** Add a pattern: any file (the app works out what it is), or a demo. */
     data object AddNew : Screen
     /** The stitching view (called the Stitcher in the app). */
     data class Chart(val projectId: String) : Screen
     /** Thread library: all projects, or one when [projectId] is set. */
     data class Library(val projectId: String? = null) : Screen
-    data object Picture : Screen
+    /** The pattern scanner: photos, pictures or a PDF of an existing pattern. */
+    data object Scan : Screen
     data object Finished : Screen
     data object Bin : Screen
 }
@@ -104,8 +106,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var chart by mutableStateOf<ChartSession?>(null)
         private set
 
-    var picture by mutableStateOf<PictureSession?>(null)
+    var scan by mutableStateOf<ScanSession?>(null)
         private set
+    private var cameraFile: File? = null
 
     private val inventory = ThreadInventory(app)
 
@@ -168,9 +171,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openAdd() = navigate(Screen.AddNew)
     fun openFinished() = navigate(Screen.Finished)
 
-    /** The pattern scanner arrives in the next step; until then its button stays hidden. */
-    val scannerAvailable: Boolean get() = false
-    fun openScanner() = Unit
+    val scannerAvailable: Boolean get() = true
+
+    fun openScanner() {
+        scan?.dispose()
+        scan = ScanSession(getApplication(), viewModelScope)
+        if (current is Screen.AddNew) backStack.removeAt(backStack.lastIndex)
+        navigate(Screen.Scan)
+    }
     fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
 
     private fun leaving(screen: Screen) {
@@ -178,15 +186,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             saveNow()
             chart = null
         }
-        if (screen is Screen.Picture) {
-            picture?.dispose()
-            picture = null
+        if (screen is Screen.Scan) {
+            scan?.dispose()
+            scan = null
         }
     }
 
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.AddNew, Screen.Picture, Screen.Finished -> "home"
+            Screen.Home, Screen.AddNew, Screen.Scan, Screen.Finished -> "home"
             Screen.Bin -> "bin"
             is Screen.Library -> "library"
             is Screen.Chart -> "chart:${screen.projectId}"
@@ -203,23 +211,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Import -----------------------------------------------------------
 
+    /** Reads a file the person picked. Null bytes when it's missing or too large. */
+    private suspend fun readUri(uri: Uri): Pair<ByteArray?, String?> = withContext(Dispatchers.IO) {
+        val ctx = getApplication<Application>()
+        val name = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment
+        val bytes = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val data = input.readBytes()
+                if (data.size > MAX_FILE_BYTES) null else data
+            }
+        }.getOrNull()
+        bytes to name
+    }
+
     fun importFile(uri: Uri) {
         viewModelScope.launch {
             busyText = "Opening your pattern…"
             try {
-                val ctx = getApplication<Application>()
-                val (bytes, name) = withContext(Dispatchers.IO) {
-                    val name = runCatching {
-                        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                            if (c.moveToFirst()) c.getString(0) else null
-                        }
-                    }.getOrNull() ?: uri.lastPathSegment
-                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { input ->
-                        val data = input.readBytes()
-                        if (data.size > MAX_FILE_BYTES) null else data
-                    }
-                    bytes to name
-                }
+                val (bytes, name) = readUri(uri)
                 if (bytes == null) {
                     notice = Notice("Couldn't open the file", "This file could not be opened. It may be too large, or it was moved.")
                     return@launch
@@ -231,7 +244,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (current is Screen.AddNew) back()
                         openChart(result.project.id)
                     }
-                    is ImportResult.OpenInPictureEditor -> openPicture(bytes, name, result.kind)
+                    is ImportResult.OpenInScanner -> {
+                        openScanner()
+                        if (result.kind == FileKind.PDF) scanPdfBytes(bytes, name) else scanPictureBytes(bytes)
+                    }
                     is ImportResult.NotYetSupported -> notice = Notice("Not ready yet", result.message)
                     is ImportResult.Failed -> notice = Notice("Couldn't open the pattern", result.message)
                 }
@@ -255,67 +271,99 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---- Picture to pattern -------------------------------------------------
+    // ---- Pattern scanner ------------------------------------------------------
 
-    private suspend fun openPicture(bytes: ByteArray, name: String?, kind: FileKind) {
-        val session = PictureSession(PatternImporter.titleFrom(name), viewModelScope)
-        if (kind == FileKind.PDF) {
-            busyText = "Opening the PDF…"
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val pages = ImageLoader.PdfPages(getApplication<Application>(), bytes)
-                    val thumbs = (0 until minOf(pages.count, MAX_PDF_PAGES)).map { pages.render(it, 360) }
-                    withContext(Dispatchers.Main) { session.setPdf(pages, thumbs) }
-                }.isSuccess
-            }
-            if (!ok) {
-                notice = Notice("Couldn't open the PDF", "This PDF could not be opened. It may be protected with a password, or damaged.")
-                return
-            }
-        } else {
-            busyText = "Opening the picture…"
-            val img = withContext(Dispatchers.Default) { runCatching { ImageLoader.decodePicture(bytes) }.getOrNull() }
-            if (img == null) {
-                notice = Notice("Couldn't open the picture", "This picture could not be read. Try a JPG or PNG picture.")
-                return
-            }
-            session.setPicture(img)
-        }
-        picture?.dispose()
-        picture = session
-        if (current is Screen.AddNew) back()
-        navigate(Screen.Picture)
+    /** A file for the camera app to save the next photo in. */
+    fun newCameraUri(): Uri {
+        val ctx = getApplication<Application>()
+        val dir = File(ctx.cacheDir, "scans").apply { mkdirs() }
+        val file = File(dir, "photo-${System.currentTimeMillis()}.jpg")
+        cameraFile = file
+        return FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", file)
     }
 
-    /** The person picked a page of the PDF to turn into a pattern. */
-    fun pickPdfPage(index: Int) {
-        val session = picture ?: return
-        val pdf = session.pdf ?: return
+    fun noCamera() {
+        notice = Notice("No camera app", "This device has no camera app Needlework can use. Take the photo with another app, then use \"Add a picture\".")
+    }
+
+    fun cameraShotTaken(ok: Boolean) {
+        val file = cameraFile ?: return
+        cameraFile = null
+        if (!ok) { file.delete(); return }
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull().also { file.delete() } }
+            if (bytes == null) notice = Notice("Couldn't read the photo", "The photo could not be read. Please try again.") else scanPictureBytes(bytes)
+        }
+    }
+
+    fun scanAddPictures(uris: List<Uri>) {
+        viewModelScope.launch {
+            for (uri in uris.take(ScanSession.MAX_SHOTS)) {
+                val (bytes, _) = readUri(uri)
+                if (bytes == null) {
+                    notice = Notice("Couldn't open the picture", "One of the pictures could not be opened. It may be too large, or it was moved.")
+                    continue
+                }
+                scanPictureBytes(bytes)
+            }
+        }
+    }
+
+    fun scanOpenPdf(uri: Uri) {
+        viewModelScope.launch {
+            val (bytes, name) = readUri(uri)
+            if (bytes == null) {
+                notice = Notice("Couldn't open the PDF", "This PDF could not be opened. It may be too large, or it was moved.")
+            } else {
+                scanPdfBytes(bytes, name)
+            }
+        }
+    }
+
+    private suspend fun scanPictureBytes(bytes: ByteArray) {
+        val session = scan ?: return
+        busyText = "Looking for the chart…"
+        try {
+            if (!session.addPicture(bytes)) notice = Notice("Couldn't read the picture", "This picture could not be read. Try a JPG or PNG picture.")
+        } finally {
+            busyText = null
+        }
+    }
+
+    private suspend fun scanPdfBytes(bytes: ByteArray, name: String?) {
+        val session = scan ?: return
+        busyText = "Opening the PDF…"
+        try {
+            if (!session.openPdf(bytes, PatternImporter.titleFrom(name))) {
+                notice = Notice("Couldn't open the PDF", "This PDF could not be opened. It may be protected with a password, or damaged.")
+            }
+        } finally {
+            busyText = null
+        }
+    }
+
+    fun scanPickPage(index: Int) {
+        val session = scan ?: return
         viewModelScope.launch {
             busyText = "Opening the page…"
             try {
-                val img = withContext(Dispatchers.IO) { runCatching { pdf.renderForEditor(index) }.getOrNull() }
-                if (img == null) {
-                    notice = Notice("Couldn't open the page", "This page could not be shown. Try another page.")
-                } else {
-                    session.closePdf()
-                    session.setPicture(img)
-                }
+                if (!session.pickPage(index)) notice = Notice("Couldn't open the page", "This page could not be shown. Try another page.")
             } finally {
                 busyText = null
             }
         }
     }
 
-    /** Saves the pattern made from the picture as a new project and opens it in the Stitcher. */
-    fun createFromPicture() {
-        val session = picture ?: return
-        val generated = session.result ?: return
+    /** Saves the scanned pattern as a new project and opens it in the Stitcher. */
+    fun createFromScan() {
+        val session = scan ?: return
+        val result = session.result ?: return
         viewModelScope.launch {
-            val project = PatternImporter.newProject(generated.pattern, System.currentTimeMillis(), session.title)
+            val pattern = result.pattern.copy(title = session.title.ifBlank { "Scanned pattern" })
+            val project = PatternImporter.newProject(pattern, System.currentTimeMillis(), pattern.title)
             repo.save(project)
             projects = projects + project
-            back() // leave the editor
+            back() // leave the scanner
             openChart(project.id)
         }
     }
@@ -416,7 +464,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         saveNow()
-        picture?.dispose()
+        scan?.dispose()
         super.onCleared()
     }
 
@@ -424,6 +472,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_SCREEN = "screen"
         private const val SAVE_DELAY_MS = 800L
         private const val MAX_FILE_BYTES = 60 * 1024 * 1024
-        private const val MAX_PDF_PAGES = 60
     }
 }

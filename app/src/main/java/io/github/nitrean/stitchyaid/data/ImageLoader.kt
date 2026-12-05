@@ -15,10 +15,10 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.math.max
 
-/** Turns picture and PDF files into plain [RgbImage]s for the picture editor. */
+/** Turns picture and PDF files into plain [RgbImage]s for the pattern scanner. */
 object ImageLoader {
-    /** Big enough for a 400-stitch pattern with detail to spare, small enough to stay quick. */
-    private const val MAX_SIDE = 1600
+    /** Big enough to read every square of a large chart photo, small enough to stay quick. */
+    private const val MAX_SIDE = 2200
 
     fun decodePicture(bytes: ByteArray): RgbImage? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -90,8 +90,6 @@ object ImageLoader {
                 return bmp
             }
         }
-
-        fun renderForEditor(index: Int): RgbImage = toRgb(render(index, MAX_SIDE))
 
         override fun close() {
             runCatching { renderer.close() }
