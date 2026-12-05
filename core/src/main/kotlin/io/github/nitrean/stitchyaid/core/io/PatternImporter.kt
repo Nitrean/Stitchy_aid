@@ -11,8 +11,8 @@ sealed interface ImportResult {
     data class OpenInPictureEditor(val kind: FileKind) : ImportResult
     data class NotYetSupported(val kind: FileKind) : ImportResult {
         val message: String get() = when (kind) {
-            FileKind.PCSTITCH -> "Needlework can't read PCStitch (.pat) files yet. In PCStitch, use File, Export, and save as \"OXS\". Then import that file here."
-            FileKind.WINSTITCH -> "Needlework can't read WinStitch or MacStitch (.chart) files yet. In WinStitch, use File, Export, and save as \"OXS\". Then import that file here."
+            FileKind.PCSTITCH -> "This is a PCStitch pattern, which Needlework can't open yet. Whoever has PCStitch can save it for you: File, then Export, then \"OXS\". Then add that file here."
+            FileKind.WINSTITCH -> "This is a WinStitch or MacStitch pattern, which Needlework can't open yet. Whoever has WinStitch can save it for you: File, then Export, then \"OXS\". Then add that file here."
             else -> "Reading a ${kind.friendlyName} is coming in a later version of Needlework."
         }
     }
@@ -73,7 +73,7 @@ object PatternImporter {
                     ImportResult.Success(p.copy(id = UUID.randomUUID().toString(), deletedAt = null, updatedAt = now))
                 }
                 FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInPictureEditor(kind)
-                FileKind.UNKNOWN -> ImportResult.Failed("Needlework doesn't recognise this file. Try a cross stitch chart (.oxs), a PDF pattern or a picture.")
+                FileKind.UNKNOWN -> ImportResult.Failed("Needlework doesn't recognise this file. Try a cross stitch pattern file, a PDF pattern or a picture.")
                 else -> ImportResult.NotYetSupported(kind)
             }
         } catch (e: PatternReadException) {

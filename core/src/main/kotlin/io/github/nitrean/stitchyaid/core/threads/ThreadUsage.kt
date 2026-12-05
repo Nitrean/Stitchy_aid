@@ -22,7 +22,7 @@ data class ThreadNeed(
     val key: String get() = ThreadUsage.key(thread)
 }
 
-/** One line of the thread library across all projects, with what's owned and what to buy. */
+/** One line of the thread library across all projects, with what's owned and what's still needed. */
 data class LibraryLine(
     val thread: ThreadColor,
     /** Which projects use it, by title. */
@@ -31,14 +31,14 @@ data class LibraryLine(
     val skeinsLeft: Int,
     val owned: Int,
 ) {
-    /** Skeins to buy to finish everything still to stitch. */
-    val toBuy: Int get() = (skeinsLeft - owned).coerceAtLeast(0)
+    /** Skeins still missing to finish everything left to stitch. */
+    val missing: Int get() = (skeinsLeft - owned).coerceAtLeast(0)
     val key: String get() = ThreadUsage.key(thread)
 }
 
 /**
  * Works out how many skeins of each colour a project (or all projects together)
- * needs, so it's easy to see what to buy. No shops, just colour codes.
+ * needs, so it's easy to see which colours are needed. Colour codes only.
  */
 object ThreadUsage {
     fun key(t: ThreadColor) = "${t.brand.uppercase()}|${t.code.uppercase()}"

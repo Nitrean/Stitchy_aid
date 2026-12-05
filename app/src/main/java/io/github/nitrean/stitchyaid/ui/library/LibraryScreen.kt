@@ -12,20 +12,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,9 +31,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.threads.LibraryLine
 import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
@@ -49,57 +47,48 @@ import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
- * The thread library: every colour the patterns use, how many skeins each needs,
- * how many are already in the sewing box, and what to buy. Codes only, no shops.
+ * The thread list: every colour the patterns use, for one pattern or all of them,
+ * with a tick box to mark the colours you still need. Colour codes only.
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     var projectId by rememberSaveable { mutableStateOf(startProjectId) }
-    var onlyToBuy by rememberSaveable { mutableStateOf(false) }
+    var onlyTicked by rememberSaveable { mutableStateOf(false) }
     val projects = vm.active
     val selected = projects.firstOrNull { it.id == projectId }
-    val owned = vm.owned
-    val lines = remember(projects, selected, owned) {
-        ThreadUsage.library(if (selected != null) listOf(selected) else projects, owned)
-            .let { all -> if (selected != null) all.filter { it.skeinsNeeded > 0 } else all }
+    val needed = vm.needed
+    val lines = remember(projects, selected) {
+        ThreadUsage.library(if (selected != null) listOf(selected) else projects, emptyMap())
     }
-    val shown = if (onlyToBuy) lines.filter { it.toBuy > 0 } else lines
+    val shown = if (onlyTicked) lines.filter { it.key in needed } else lines
+    val tickedHere = lines.filter { it.key in needed }
     val clipboard = LocalClipboardManager.current
 
-    AppScaffold(title = if (selected != null) "Threads: ${selected.pattern.title}" else "Thread library", onBack = vm::back, onHome = vm::home) {
+    AppScaffold(title = if (selected != null) "Threads: ${selected.pattern.title}" else "Threads", onBack = vm::back, onHome = vm::home) {
         LazyColumn(
             contentPadding = PaddingValues(Sizes.ScreenPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BigChip("All projects", selected == null) { projectId = null }
+                    BigChip("All patterns", selected == null) { projectId = null }
                     for (p in projects) BigChip(p.pattern.title, p.id == selected?.id) { projectId = p.id }
                 }
             }
             item {
-                val needed = lines.sumOf { it.skeinsLeft }
-                val toBuy = lines.sumOf { it.toBuy }
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            "${lines.count { it.skeinsNeeded > 0 }} colours · $needed skeins still needed · $toBuy to buy",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            "Skeins are estimated for 2 strands on the pattern's fabric, with a little extra. " +
-                                "Use + and − to record what you already have.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigChip("Everything", !onlyToBuy) { onlyToBuy = false }
-                            BigChip("Only what to buy", onlyToBuy) { onlyToBuy = true }
-                            LabelButton("Copy shopping list", Icons.Filled.ContentCopy, {
-                                clipboard.setText(AnnotatedString(shoppingList(lines)))
-                                vm.notice = Notice("Shopping list copied", "The list of colour codes to buy is copied. Paste it into a note or message.")
-                            }, outlined = true, enabled = toBuy > 0)
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${lines.size} colours. Tick a colour when you need it, untick it when you have it. ${tickedHere.size} needed.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BigChip("All colours", !onlyTicked) { onlyTicked = false }
+                        BigChip("Only ticked", onlyTicked) { onlyTicked = true }
+                        LabelButton("Copy ticked colours", Icons.Filled.ContentCopy, {
+                            clipboard.setText(AnnotatedString(tickedList(tickedHere)))
+                            vm.notice = Notice("Copied", "The ticked colour codes are copied. Paste them into a note or a message.")
+                        }, outlined = true, enabled = tickedHere.isNotEmpty())
                     }
                 }
             }
@@ -107,26 +96,24 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                 item {
                     Text(
                         when {
-                            projects.isEmpty() -> "Add a pattern and its threads will show here."
-                            onlyToBuy -> "Nothing to buy. You have every thread you still need."
-                            else -> "No threads to show."
+                            projects.isEmpty() -> "Add a pattern and its colours will show here."
+                            onlyTicked -> "No colours are ticked."
+                            else -> "No colours to show."
                         },
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
             }
             items(shown, key = { it.key }) { line ->
-                ThreadRow(line, showProjects = selected == null) { vm.setOwned(line.key, it) }
+                ThreadRow(line, ticked = line.key in needed, showProjects = selected == null) { vm.toggleNeeded(line.key) }
             }
         }
     }
 }
 
-private fun shoppingList(lines: List<LibraryLine>): String = buildString {
-    appendLine("Threads to buy:")
-    for (l in lines.filter { it.toBuy > 0 }) {
-        appendLine("${l.thread.label} ${l.thread.name}: ${l.toBuy} ${if (l.toBuy == 1) "skein" else "skeins"}")
-    }
+private fun tickedList(lines: List<LibraryLine>): String = buildString {
+    appendLine("Colours still needed:")
+    for (l in lines) appendLine("${l.thread.label} ${l.thread.name}")
 }
 
 @Composable
@@ -139,48 +126,30 @@ private fun BigChip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** One colour: swatch, code and name, and a big tick box. The whole row can be tapped. */
 @Composable
-private fun ThreadRow(line: LibraryLine, showProjects: Boolean, onOwned: (Int) -> Unit) {
-    val border = if (line.toBuy > 0) BorderStroke(3.dp, MaterialTheme.colorScheme.secondary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean, onToggle: () -> Unit) {
+    val border = if (ticked) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 80.dp)
             .border(border, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .toggleable(value = ticked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Swatch(line.thread.rgb, "", 56)
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(line.thread.label, style = MaterialTheme.typography.titleMedium)
-            Text(line.thread.name, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                when {
-                    line.skeinsNeeded == 0 -> "Not used by any pattern"
-                    line.skeinsLeft == 0 -> "All stitched (${line.skeinsNeeded} used)"
-                    else -> "Needs ${line.skeinsLeft} of ${line.skeinsNeeded} ${if (line.skeinsNeeded == 1) "skein" else "skeins"}"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(line.thread.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showProjects && line.projects.isNotEmpty()) {
-                Text("In: ${line.projects.joinToString(", ")}", style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Have", style = MaterialTheme.typography.labelMedium)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Filled.Remove, contentDescription = "One less ${line.thread.label}")
-                }
-                Text("${line.owned}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(52.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                FilledTonalIconButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = "One more ${line.thread.label}")
-                }
-            }
-            if (line.toBuy > 0) {
-                Text("Buy ${line.toBuy}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-            }
-        }
+        Text(if (ticked) "Need it" else "Have it", style = MaterialTheme.typography.labelLarge, color = if (ticked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        // The row handles the tap, so the box itself only shows the state.
+        Checkbox(checked = ticked, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp, end = 8.dp).scale(1.5f))
     }
 }

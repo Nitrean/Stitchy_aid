@@ -31,8 +31,8 @@ import kotlinx.coroutines.withContext
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
     data object Home : Screen
-    /** Import a file or start a new pattern. */
-    data object ImportNew : Screen
+    /** Add a pattern: any file (the app works out what it is), a picture, or a demo. */
+    data object AddNew : Screen
     /** The stitching view (called the Stitcher in the app). */
     data class Chart(val projectId: String) : Screen
     /** Thread library: all projects, or one when [projectId] is set. */
@@ -102,8 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val inventory = ThreadInventory(app)
 
-    /** Skeins already owned, by thread key (see ThreadUsage.key). */
-    var owned by mutableStateOf<Map<String, Int>>(inventory.load())
+    /** Thread colours ticked as "still need", by thread key (see ThreadUsage.key). */
+    var needed by mutableStateOf(inventory.loadNeeded())
         private set
 
     /** The last project moved to the Bin, so the person can undo it right away. */
@@ -158,7 +158,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openBin() = navigate(Screen.Bin)
-    fun openImport() = navigate(Screen.ImportNew)
+    fun openAdd() = navigate(Screen.AddNew)
     fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
 
     private fun leaving(screen: Screen) {
@@ -174,7 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.ImportNew, Screen.Picture -> "home"
+            Screen.Home, Screen.AddNew, Screen.Picture -> "home"
             Screen.Bin -> "bin"
             is Screen.Library -> "library"
             is Screen.Chart -> "chart:${screen.projectId}"
@@ -216,7 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     is ImportResult.Success -> {
                         repo.save(result.project)
                         projects = projects + result.project
-                        if (current is Screen.ImportNew) back()
+                        if (current is Screen.AddNew) back()
                         openChart(result.project.id)
                     }
                     is ImportResult.OpenInPictureEditor -> openPicture(bytes, name, result.kind)
@@ -228,6 +228,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 busyText = null
             }
+        }
+    }
+
+    /** Adds one of the patterns that come with the app and opens it. */
+    fun addDemo(id: String) {
+        val demo = io.github.nitrean.stitchyaid.core.demo.DemoPatterns.find(id) ?: return
+        viewModelScope.launch {
+            val project = PatternImporter.newProject(demo.pattern, System.currentTimeMillis(), demo.title)
+            repo.save(project)
+            projects = projects + project
+            if (current is Screen.AddNew) back()
+            openChart(project.id)
         }
     }
 
@@ -259,7 +271,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         picture?.dispose()
         picture = session
-        if (current is Screen.ImportNew) back()
+        if (current is Screen.AddNew) back()
         navigate(Screen.Picture)
     }
 
@@ -298,9 +310,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Thread library ---------------------------------------------------
 
-    fun setOwned(key: String, count: Int) {
-        owned = (owned + (key to count.coerceIn(0, 999))).filterValues { it > 0 }
-        inventory.save(owned)
+    fun toggleNeeded(key: String) {
+        needed = if (key in needed) needed - key else needed + key
+        inventory.saveNeeded(needed)
     }
 
     // ---- Bin --------------------------------------------------------------

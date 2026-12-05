@@ -132,8 +132,8 @@ class NewFeaturesTest {
         val lib = ThreadUsage.library(listOf(aDone, b), mapOf("DMC|321" to 3, "DMC|3865" to 1))
         val black = lib.first { it.thread.code == "310" }
         assertEquals(2, black.projects.size)
-        assertEquals(1, black.toBuy) // only project B still needs it
-        assertEquals(0, lib.first { it.thread.code == "321" }.toBuy) // owns 3
+        assertEquals(1, black.missing) // only project B still needs it
+        assertEquals(0, lib.first { it.thread.code == "321" }.missing) // owns 3
         assertTrue(lib.any { it.thread.code == "3865" }, "owned threads show even when unused")
     }
 
@@ -143,5 +143,16 @@ class NewFeaturesTest {
         val t = ProgressTracker(p)
         assertEquals(setOf(0, 1, 3), t.sameColorArea(0).toSet())
         assertEquals(setOf(2, 4, 5), t.sameColorArea(5).toSet())
+    }
+}
+
+class DemoPatternsTest {
+    @Test fun allDemosBuild() {
+        for (d in io.github.nitrean.stitchyaid.core.demo.DemoPatterns.ALL) {
+            val p = d.pattern
+            assertTrue(p.totalStitches > 20, d.id)
+            assertTrue(p.palette.all { it.thread.brand == "DMC" }, d.id)
+            assertTrue(p.stitchCounts().all { it > 0 }, "${d.id}: every colour is used")
+        }
     }
 }

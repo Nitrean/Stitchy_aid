@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileOpen
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +55,7 @@ import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.BigButton
 import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.common.PatternThumbnail
 import io.github.nitrean.stitchyaid.ui.common.ProjectInfo
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import java.text.NumberFormat
@@ -89,7 +92,7 @@ fun HomeScreen(vm: AppViewModel) {
 
     AppScaffold(title = "Needlework", onBack = null, onHome = null) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 300.dp),
+            columns = GridCells.Adaptive(minSize = 260.dp),
             contentPadding = PaddingValues(Sizes.ScreenPadding),
             horizontalArrangement = Arrangement.spacedBy(Sizes.Gap),
             verticalArrangement = Arrangement.spacedBy(Sizes.Gap),
@@ -113,10 +116,10 @@ fun HomeScreen(vm: AppViewModel) {
             }
             // The three ways in: new work, threads, and pictures.
             item {
-                ActionTile("Import or start new", "Open a chart, PDF or picture", Icons.Filled.FileOpen, vm::openImport)
+                ActionTile("Add new", "A pattern, a PDF, a photo or a free demo", Icons.Filled.Add, vm::openAdd)
             }
             item {
-                ActionTile("Thread library", "What you need and what to buy", Icons.Filled.Inventory2) { vm.openLibrary() }
+                ActionTile("Threads", "Every colour, tick what you still need", Icons.Filled.Inventory2) { vm.openLibrary() }
             }
             item {
                 ActionTile("Picture to pattern", "Turn a photo into a pattern", Icons.Filled.AddPhotoAlternate) { picturePicker.launch(arrayOf("image/*")) }
@@ -131,7 +134,7 @@ fun HomeScreen(vm: AppViewModel) {
             if (vm.loaded && projects.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        "You haven't added any patterns yet. Tap \"Import or start new\" to begin.",
+                        "You haven't added any patterns yet. Tap \"Add new\" to add one, or to try a free demo pattern.",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                 }
@@ -215,24 +218,30 @@ private fun ContinueCard(p: Project, stats: ProjectStats, onContinue: () -> Unit
     }
 }
 
+/** A clean tile per pattern: a picture of it (stitched parts in full colour), its name and progress. */
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 private fun ProjectCard(p: Project, stats: ProjectStats, onOpen: () -> Unit, onThreads: () -> Unit, onBin: () -> Unit) {
     Card(
         onClick = onOpen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(p.pattern.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(ProjectInfo.sizeText(p), style = MaterialTheme.typography.bodyMedium)
-            ProgressLine(stats)
-            Text("${stats.coloursFinished} of ${stats.colours.size} colours finished", style = MaterialTheme.typography.bodyMedium)
-            ColourProgressRows(p, stats.highlights.take(3))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelButton("Stitch", Icons.Filled.PlayArrow, onOpen)
-                LabelButton("Threads", Icons.Filled.Inventory2, onThreads, outlined = true)
-                LabelButton("Bin", Icons.Filled.Delete, onBin, outlined = true)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 170.dp)
+            Text(p.pattern.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LinearProgressIndicator(
+                progress = { stats.percent / 100f },
+                modifier = Modifier.fillMaxWidth().height(12.dp),
+            )
+            Text(
+                "${stats.percent}% · ${stats.coloursFinished} of ${stats.colours.size} colours done",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LabelButton("Threads", null, onThreads, outlined = true, modifier = Modifier.weight(1f))
+                IconButton(onClick = onBin, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Move ${p.pattern.title} to the Bin")
+                }
             }
         }
     }
