@@ -314,10 +314,8 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         Figure("This week", nf.format(facts.thisWeek), m)
         Figure("Days stitched", nf.format(facts.days), m)
         Figure("Days in a row", nf.format(facts.streak), m)
-        if (facts.days >= MIN_DAYS_FOR_WEEKS) {
-            Figure("Last 8 weeks", nf.format(facts.weeks.sum()), m)
-            Figure("Best week", nf.format(facts.weeks.maxOrNull() ?: 0), m)
-        }
+        Figure("Last 8 weeks", nf.format(facts.weeks.sum()), m)
+        Figure("Best week", nf.format(facts.weeks.maxOrNull() ?: 0), m)
     }
 
     // The weeks only mean something once there are a few days of stitching to show.
