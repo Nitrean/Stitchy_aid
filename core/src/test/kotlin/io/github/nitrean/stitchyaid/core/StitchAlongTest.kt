@@ -142,20 +142,42 @@ class StitchFilterTest {
             backstitches = listOf(io.github.nitrean.stitchyaid.core.model.Backstitch(0f, 4f, 4f, 4f, 0)),
         )
         // Backstitch picked: a tap in the middle of a full square near the bottom still finds the line.
-        kotlin.test.assertEquals(StitchKind.BACKSTITCH, StitchHits.at(p, 1.5f, 3.4f, filter = StitchFilter.BACKSTITCH)!!.kind)
+        kotlin.test.assertEquals(StitchKind.BACKSTITCH, StitchHits.at(p, 1.5f, 3.4f, types = setOf(StitchFilter.BACKSTITCH))!!.kind)
         kotlin.test.assertEquals(StitchKind.FULL, StitchHits.at(p, 1.5f, 3.4f)!!.kind)
         // Quarter picked: anywhere in its square.
-        kotlin.test.assertEquals(0, StitchHits.at(p, 1.9f, 1.9f, filter = StitchFilter.QUARTER)!!.index)
-        kotlin.test.assertEquals(null, StitchHits.at(p, 2.5f, 1.5f, filter = StitchFilter.QUARTER))
-        kotlin.test.assertEquals(1, StitchHits.at(p, 2.5f, 1.5f, filter = StitchFilter.HALF)!!.index)
-        kotlin.test.assertEquals(null, StitchHits.at(p, 0.5f, 0.5f, filter = StitchFilter.HALF))
+        kotlin.test.assertEquals(0, StitchHits.at(p, 1.9f, 1.9f, types = setOf(StitchFilter.QUARTER))!!.index)
+        kotlin.test.assertEquals(null, StitchHits.at(p, 2.5f, 1.5f, types = setOf(StitchFilter.QUARTER)))
+        kotlin.test.assertEquals(1, StitchHits.at(p, 2.5f, 1.5f, types = setOf(StitchFilter.HALF))!!.index)
+        kotlin.test.assertEquals(null, StitchHits.at(p, 0.5f, 0.5f, types = setOf(StitchFilter.HALF)))
         // Swiping along the bottom row with Backstitch picked marks the line; all in one undo.
-        val hits = StitchHits.inCells(p, listOf(12, 13, 14, 15), StitchFilter.BACKSTITCH)
+        val hits = StitchHits.inCells(p, listOf(12, 13, 14, 15), setOf(StitchFilter.BACKSTITCH))
         kotlin.test.assertEquals(1, hits.size)
         val t = io.github.nitrean.stitchyaid.core.progress.ProgressTracker(p)
-        kotlin.test.assertTrue(t.markHits(StitchHits.inCells(p, listOf(5, 6), StitchFilter.ALL) + hits, true))
+        kotlin.test.assertTrue(t.markHits(StitchHits.inCells(p, listOf(5, 6), StitchFilter.EVERY) + hits, true))
         kotlin.test.assertTrue(t.isPartialDone(0) && t.isPartialDone(1) && t.isBackstitchDone(0))
         t.undo()
         kotlin.test.assertTrue(!t.isPartialDone(0) && !t.isBackstitchDone(0))
+    }
+
+    @kotlin.test.Test fun severalTypesCanBeShown() {
+        val red = io.github.nitrean.stitchyaid.core.model.PaletteEntry(io.github.nitrean.stitchyaid.core.model.ThreadColor("DMC", "321", "Red", 0xC72B3B), "X")
+        val cells = IntArray(16) { 0 }.also { it[13] = -1 }
+        val p = io.github.nitrean.stitchyaid.core.model.Pattern(
+            "t", 4, 4, listOf(red), cells,
+            partials = listOf(io.github.nitrean.stitchyaid.core.model.PartialStitch(1, 3, io.github.nitrean.stitchyaid.core.model.PartialKind.QUARTER_TOP_LEFT, 0)),
+            backstitches = listOf(io.github.nitrean.stitchyaid.core.model.Backstitch(0f, 4f, 4f, 4f, 0)),
+        )
+        val parts = setOf(StitchFilter.QUARTER, StitchFilter.BACKSTITCH)
+        // A tap in the part stitch's square finds it, even though the line is close.
+        kotlin.test.assertEquals(StitchKind.PARTIAL, StitchHits.at(p, 1.3f, 3.4f, types = parts)!!.kind)
+        // Right on the line still finds the line.
+        kotlin.test.assertEquals(StitchKind.BACKSTITCH, StitchHits.at(p, 1.5f, 3.95f, types = parts)!!.kind)
+        // Next to it, where there is only a hidden full stitch, the wide reach finds the line.
+        kotlin.test.assertEquals(StitchKind.BACKSTITCH, StitchHits.at(p, 2.5f, 3.5f, types = parts)!!.kind)
+        // Full stitches hidden: nothing there to hit away from the line.
+        kotlin.test.assertEquals(null, StitchHits.at(p, 2.5f, 1.5f, types = parts))
+        kotlin.test.assertEquals(2, StitchHits.inCells(p, listOf(12, 13, 14, 15), parts).size)
+        kotlin.test.assertTrue(StitchFilter.shows(parts, StitchKind.PARTIAL, io.github.nitrean.stitchyaid.core.model.PartialKind.QUARTER_TOP_LEFT))
+        kotlin.test.assertTrue(!StitchFilter.shows(parts, StitchKind.FULL))
     }
 }

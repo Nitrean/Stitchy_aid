@@ -42,6 +42,9 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.EmojiEvents
 import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import androidx.compose.material.icons.filled.Lock
@@ -211,7 +214,7 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             session, viewport, onTap = { x, y, r -> if (vm.tapChart(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
             swipe = true, onSwipe = { cells -> if (vm.swipeCells(cells)) buzz(false) },
             paperLook = vm.settings.paperLook,
-            filter = session.stitchFilter,
+            types = session.visibleTypes,
             showRecent = vm.settings.showRecent,
             showTens = vm.settings.showTens,
             showRulers = vm.settings.showRulers,
@@ -230,7 +233,7 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
         } else if (session.showWelcome) {
             WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         }
-        if (session.stitchFilter != StitchFilter.ALL && session.highlight < 0) {
+        if (hidesSome(session) && session.highlight < 0) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(16.dp),
@@ -240,9 +243,9 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.Tune, contentDescription = null)
                     Spacer(Modifier.width(10.dp))
-                    Text("${session.stitchFilter.label} only", style = MaterialTheme.typography.bodyLarge)
+                    Text(typesLabel(session), style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.width(12.dp))
-                    LabelButton("All", null, { session.stitchFilter = StitchFilter.ALL }, outlined = true)
+                    LabelButton("All", null, { session.visibleTypes = StitchFilter.EVERY }, outlined = true)
                 }
             }
         }
@@ -370,7 +373,7 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: and
         }
         val pattern2 = session.project.pattern
         if (pattern2.partials.isNotEmpty() || pattern2.backstitches.isNotEmpty()) {
-            FoldTab("Stitch type", session.stitchFilter.label, Icons.Filled.Tune, open == "type" || session.stitchFilter != StitchFilter.ALL, Modifier.fillMaxWidth()) {
+            FoldTab("Show stitches", typesLabel(session), Icons.Filled.Tune, open == "type" || hidesSome(session), Modifier.fillMaxWidth()) {
                 open = if (open == "type") null else "type"
             }
         }
@@ -400,33 +403,65 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: and
     }
 }
 
+/** The stitch types this pattern actually has, in a fixed order. */
+private fun typesIn(p: io.github.nitrean.stitchyaid.core.model.Pattern): List<StitchFilter> = buildList {
+    if (p.cells.any { it >= 0 }) add(StitchFilter.FULL)
+    if (p.partials.any { StitchFilter.HALF.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }) add(StitchFilter.HALF)
+    if (p.partials.any { StitchFilter.QUARTER.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }) add(StitchFilter.QUARTER)
+    if (p.backstitches.isNotEmpty()) add(StitchFilter.BACKSTITCH)
+}
+
+/** True when some stitch type in this pattern is hidden from the chart. */
+private fun hidesSome(session: ChartSession): Boolean = typesIn(session.project.pattern).any { it !in session.visibleTypes }
+
+/** "All", or the shown types, such as "Half + Backstitch". */
+private fun typesLabel(session: ChartSession): String {
+    val shown = typesIn(session.project.pattern).filter { it in session.visibleTypes }
+    return if (!hidesSome(session)) "All" else shown.joinToString(" + ") { it.label }
+}
+
 /**
- * The stitch types in this pattern, each with how many are left. Picking one makes only that
- * type bright and markable, and a tap anywhere near it is enough: easier for shaky hands.
+ * The stitch types in this pattern, each with how many are left. Tap a type to show or hide it
+ * on the chart; one or more can be shown. With full stitches hidden, the small ones are easy to
+ * tap: anywhere in the square, or near a line, is enough. Good for shaky hands.
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun StitchTypes(session: ChartSession, modifier: Modifier, onPicked: () -> Unit) {
+private fun StitchTypes(session: ChartSession, modifier: Modifier, onDone: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     val p = session.project.pattern
     val t = session.tracker
-    fun partsLeft(f: StitchFilter) = p.partials.indices.count { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.partials[it].kind) && !t.isPartialDone(it) }
-    fun partsAny(f: StitchFilter) = p.partials.any { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }
-    val options = buildList {
-        add(StitchFilter.ALL to null)
-        add(StitchFilter.FULL to (t.totalStitches - t.doneStitches))
-        if (partsAny(StitchFilter.HALF)) add(StitchFilter.HALF to partsLeft(StitchFilter.HALF))
-        if (partsAny(StitchFilter.QUARTER)) add(StitchFilter.QUARTER to partsLeft(StitchFilter.QUARTER))
-        if (p.backstitches.isNotEmpty()) add(StitchFilter.BACKSTITCH to (p.backstitches.size - t.doneBackstitchCount))
+    fun left(f: StitchFilter): Int = when (f) {
+        StitchFilter.FULL -> t.totalStitches - t.doneStitches
+        StitchFilter.BACKSTITCH -> p.backstitches.size - t.doneBackstitchCount
+        else -> p.partials.indices.count { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.partials[it].kind) && !t.isPartialDone(it) }
     }
-    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((f, left) in options) {
-            androidx.compose.material3.FilterChip(
-                selected = session.stitchFilter == f,
-                onClick = { session.stitchFilter = f; onPicked() },
-                label = { Text(if (left == null) f.label else "${f.label} · $left", style = MaterialTheme.typography.titleSmall) },
-                modifier = Modifier.heightIn(min = 60.dp),
-            )
+    val present = typesIn(p)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (f in present) {
+                val on = f in session.visibleTypes
+                androidx.compose.material3.FilterChip(
+                    selected = on,
+                    onClick = {
+                        val next = if (on) session.visibleTypes - f else session.visibleTypes + f
+                        // At least one type stays on the chart.
+                        if (present.any { it in next }) session.visibleTypes = next
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (on) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                            contentDescription = if (on) "Shown" else "Hidden",
+                        )
+                    },
+                    label = { Text("${f.label} · ${left(f)}", style = MaterialTheme.typography.titleSmall) },
+                    modifier = Modifier.heightIn(min = 60.dp),
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hidesSome(session)) LabelButton("Show all", null, { session.visibleTypes = StitchFilter.EVERY; onDone() }, outlined = true, modifier = Modifier.weight(1f))
+            LabelButton("Done", Icons.Filled.Check, onDone, outlined = false, modifier = Modifier.weight(1f))
         }
     }
 }

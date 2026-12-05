@@ -93,14 +93,15 @@ private class Overview(val pattern: Pattern) {
     var image: ImageBitmap? = null
     var version = -1
     var highlight = -2
+    var hideFull = false
 
-    fun update(tracker: ProgressTracker, palette: ChartPalette, version: Int, highlight: Int): ImageBitmap {
-        if (image != null && this.version == version && this.highlight == highlight) return image!!
+    fun update(tracker: ProgressTracker, palette: ChartPalette, version: Int, highlight: Int, hideFull: Boolean = false): ImageBitmap {
+        if (image != null && this.version == version && this.highlight == highlight && this.hideFull == hideFull) return image!!
         val px = IntArray(pattern.width * pattern.height)
         for (i in px.indices) {
             val c = pattern.cells[i]
             px[i] = when {
-                c < 0 -> palette.fabricArgb
+                c < 0 || hideFull -> palette.fabricArgb
                 highlight >= 0 && c != highlight -> DIM_ARGB
                 tracker.isDone(i) -> palette.doneArgb[c]
                 else -> palette.todoArgb[c]
@@ -110,6 +111,7 @@ private class Overview(val pattern: Pattern) {
         bmp.setPixels(px, 0, pattern.width, 0, 0, pattern.width, pattern.height)
         this.version = version
         this.highlight = highlight
+        this.hideFull = hideFull
         return bmp.asImageBitmap().also { image = it }
     }
 
@@ -153,8 +155,8 @@ fun ChartCanvas(
     showTens: Boolean = true,
     showRulers: Boolean = true,
     showCentre: Boolean = true,
-    /** With one stitch type picked, everything else fades. */
-    filter: io.github.nitrean.stitchyaid.core.progress.StitchFilter = io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL,
+    /** The stitch types shown; the rest are not drawn at all. */
+    types: Set<io.github.nitrean.stitchyaid.core.progress.StitchFilter> = io.github.nitrean.stitchyaid.core.progress.StitchFilter.EVERY,
     /** A long press on a stitch, at ([x], [y]) in squares. */
     onLongPress: (x: Float, y: Float) -> Unit = { _, _ -> },
     /** In swipe mode one finger marks the stitches it passes over; two fingers still move the chart. */
@@ -326,7 +328,7 @@ fun ChartCanvas(
             val ox = viewport.offsetX
             val oy = viewport.offsetY
             val tracker = session.tracker
-            val fullFaded = filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL && filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL
+            val hideFull = io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL !in types
 
             val x0 = max(0, floor(-ox / scale).toInt())
             val y0 = max(0, floor(-oy / scale).toInt())
@@ -339,7 +341,7 @@ fun ChartCanvas(
 
             val visible = (x1 - x0 + 1).toLong() * (y1 - y0 + 1)
             if (visible > MAX_RECTS || scale < 3f) {
-                val img = overview.update(tracker, palette, version, highlight)
+                val img = overview.update(tracker, palette, version, highlight, hideFull)
                 drawImage(
                     img,
                     srcOffset = IntOffset.Zero,
@@ -349,12 +351,12 @@ fun ChartCanvas(
                     filterQuality = FilterQuality.None,
                 )
             } else {
-                drawCells(pattern, tracker, palette, highlight, scale, ox, oy, x0, y0, x1, y1, fullFaded)
-                drawPartials(pattern, tracker, palette, highlight, scale, ox, oy, filter)
+                if (!hideFull) drawCells(pattern, tracker, palette, highlight, scale, ox, oy, x0, y0, x1, y1)
+                drawPartials(pattern, tracker, palette, highlight, scale, ox, oy, types)
             }
 
             if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
-            drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, filter)
+            drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, types)
 
             val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
             if (showSymbols) {
@@ -365,7 +367,7 @@ fun ChartCanvas(
                 for (y in y0..y1) for (x in x0..x1) {
                     val i = y * pattern.width + x
                     val c = pattern.cells[i]
-                    if (c < 0 || tracker.isDone(i) || (highlight >= 0 && c != highlight) || fullFaded) continue
+                    if (c < 0 || tracker.isDone(i) || (highlight >= 0 && c != highlight) || hideFull) continue
                     symbolPaint.color = palette.symbolColor[c]
                     val cx = ox + (x + 0.5f) * scale
                     val cy = oy + (y + 0.5f) * scale
@@ -504,7 +506,7 @@ private fun rotate(p: Offset, degrees: Float): Offset {
 
 private fun DrawScope.drawCells(
     pattern: Pattern, tracker: ProgressTracker, palette: ChartPalette, highlight: Int,
-    scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, faded: Boolean = false,
+    scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int,
 ) {
     // Slight overlap hides hairline gaps between cells.
     val cell = Size(scale + 0.5f, scale + 0.5f)
@@ -515,7 +517,7 @@ private fun DrawScope.drawCells(
             val c = pattern.cells[i]
             if (c < 0) continue
             val color = when {
-                faded || (highlight >= 0 && c != highlight) -> DIM
+                highlight >= 0 && c != highlight -> DIM
                 tracker.isDone(i) -> palette.done[c]
                 highlight >= 0 -> palette.picked[c]
                 else -> palette.todo[c]
@@ -527,14 +529,17 @@ private fun DrawScope.drawCells(
 
 private fun DrawScope.drawPartials(
     pattern: Pattern, tracker: ProgressTracker, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float,
-    filter: io.github.nitrean.stitchyaid.core.progress.StitchFilter,
+    types: Set<io.github.nitrean.stitchyaid.core.progress.StitchFilter>,
 ) {
     if (pattern.partials.isEmpty()) return
+    if (io.github.nitrean.stitchyaid.core.progress.StitchFilter.HALF !in types && io.github.nitrean.stitchyaid.core.progress.StitchFilter.QUARTER !in types) return
     val half = scale / 2f
     for ((i, p) in pattern.partials.withIndex()) {
+        // Hidden types are not drawn at all.
+        if (!io.github.nitrean.stitchyaid.core.progress.StitchFilter.shows(types, io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.kind)) continue
         // Like full stitches: pale until ticked off, then the real thread colour.
         val color = when {
-            (highlight >= 0 && p.color != highlight) || !filter.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.kind) -> DIM
+            highlight >= 0 && p.color != highlight -> DIM
             tracker.isPartialDone(i) -> palette.done[p.color]
             else -> palette.partTodo[p.color]
         }
@@ -579,19 +584,19 @@ private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Fl
 
 private fun DrawScope.drawBackstitches(
     pattern: Pattern, tracker: ProgressTracker, palette: ChartPalette, highlight: Int, scale: Float, ox: Float, oy: Float,
-    filter: io.github.nitrean.stitchyaid.core.progress.StitchFilter,
+    types: Set<io.github.nitrean.stitchyaid.core.progress.StitchFilter>,
 ) {
     if (pattern.backstitches.isEmpty() && pattern.knots.isEmpty()) return
-    val picked = filter == io.github.nitrean.stitchyaid.core.progress.StitchFilter.BACKSTITCH
-    val others = filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL && !picked
+    val lines = io.github.nitrean.stitchyaid.core.progress.StitchFilter.BACKSTITCH in types
+    // With full stitches hidden, lines are drawn twice as thick so they are easy to see and hit.
+    val bold = lines && io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL !in types
     clipRect {
-        // Picked on their own, lines are drawn twice as thick so they are easy to see and hit.
-        val width = max(3f, scale * 0.14f) * if (picked) 2f else 1f
+        val width = max(3f, scale * 0.14f) * if (bold) 2f else 1f
         // Backstitch still to do is dashed; once ticked off it is a solid line.
         val dashes = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(max(6f, scale * 0.3f), max(4f, scale * 0.18f)))
-        for ((i, b) in pattern.backstitches.withIndex()) {
+        if (lines) for ((i, b) in pattern.backstitches.withIndex()) {
             val done = tracker.isBackstitchDone(i)
-            val color = if ((highlight >= 0 && b.color != highlight) || others) DIM else palette.done[b.color]
+            val color = if (highlight >= 0 && b.color != highlight) DIM else palette.done[b.color]
             val a = Offset(ox + b.x1 * scale, oy + b.y1 * scale)
             val e = Offset(ox + b.x2 * scale, oy + b.y2 * scale)
             if (done) {

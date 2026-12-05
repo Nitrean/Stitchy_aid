@@ -11,26 +11,41 @@ import kotlin.math.min
 enum class StitchKind { FULL, PARTIAL, BACKSTITCH }
 
 /**
- * Which stitches can be marked: all of them, or only one type. Picking one type makes small
- * stitches easy to hit: a tap anywhere in the square (or near a line) is enough.
+ * The stitch types the chart can show. The stitcher picks one or more; the others are hidden from
+ * the chart and can't be marked. With full stitches hidden, small stitches get easy to hit: a tap
+ * anywhere in the square (or near a line) is enough.
  */
 enum class StitchFilter(val label: String) {
-    ALL("All stitches"),
     FULL("Full"),
     HALF("Half"),
     QUARTER("Quarter"),
     BACKSTITCH("Backstitch");
 
     fun allows(kind: StitchKind, part: PartialKind? = null): Boolean = when (this) {
-        ALL -> true
         FULL -> kind == StitchKind.FULL
         BACKSTITCH -> kind == StitchKind.BACKSTITCH
-        HALF -> kind == StitchKind.PARTIAL && (part == PartialKind.HALF_FORWARD || part == PartialKind.HALF_BACK)
-        QUARTER -> kind == StitchKind.PARTIAL && part != null && part != PartialKind.HALF_FORWARD && part != PartialKind.HALF_BACK
+        HALF -> kind == StitchKind.PARTIAL && part != null && part.isHalf()
+        QUARTER -> kind == StitchKind.PARTIAL && part != null && !part.isHalf()
     }
 
-    fun allows(p: Pattern, hit: StitchHit): Boolean = allows(hit.kind, if (hit.kind == StitchKind.PARTIAL) p.partials[hit.index].kind else null)
+    companion object {
+        /** Every type: nothing hidden. */
+        val EVERY: Set<StitchFilter> = entries.toSet()
+
+        fun typeOf(kind: StitchKind, part: PartialKind? = null): StitchFilter = when (kind) {
+            StitchKind.FULL -> FULL
+            StitchKind.BACKSTITCH -> BACKSTITCH
+            StitchKind.PARTIAL -> if (part != null && part.isHalf()) HALF else QUARTER
+        }
+
+        fun shows(types: Set<StitchFilter>, kind: StitchKind, part: PartialKind? = null): Boolean = typeOf(kind, part) in types
+
+        fun shows(types: Set<StitchFilter>, p: Pattern, hit: StitchHit): Boolean =
+            shows(types, hit.kind, if (hit.kind == StitchKind.PARTIAL) p.partials[hit.index].kind else null)
+    }
 }
+
+private fun PartialKind.isHalf() = this == PartialKind.HALF_FORWARD || this == PartialKind.HALF_BACK
 
 /** One stitch on the chart: a full cell, a part stitch or a backstitch line, by its index. */
 data class StitchHit(val kind: StitchKind, val index: Int, val color: Int)
@@ -44,12 +59,13 @@ object StitchHits {
      * hard to hit; otherwise a full stitch in the cell, otherwise the part stitch nearest the tap.
      * When [color] is 0 or more, only stitches of that colour count.
      */
-    fun at(pattern: Pattern, fx: Float, fy: Float, lineReach: Float = 0.2f, color: Int = -1, filter: StitchFilter = StitchFilter.ALL): StitchHit? {
+    fun at(pattern: Pattern, fx: Float, fy: Float, lineReach: Float = 0.2f, color: Int = -1, types: Set<StitchFilter> = StitchFilter.EVERY): StitchHit? {
         val x = floor(fx).toInt()
         val y = floor(fy).toInt()
-        // With one type picked, the reach is generous: anywhere near is close enough.
-        val reach = if (filter == StitchFilter.BACKSTITCH) max(lineReach, WIDE_LINE_REACH) else lineReach
-        if (filter == StitchFilter.ALL || filter == StitchFilter.BACKSTITCH) {
+        val full = StitchFilter.FULL in types
+        // With full stitches hidden, the reach is generous: anywhere near a line is close enough.
+        val reach = if (!full) max(lineReach, WIDE_LINE_REACH) else lineReach
+        if (StitchFilter.BACKSTITCH in types) {
             var bestLine = -1
             var bestDist = Float.MAX_VALUE
             pattern.backstitches.forEachIndexed { i, b ->
@@ -57,18 +73,19 @@ object StitchHits {
                 val d = distanceToSegment(fx, fy, b.x1, b.y1, b.x2, b.y2)
                 if (d < bestDist) { bestDist = d; bestLine = i }
             }
-            if (bestLine >= 0 && bestDist <= reach) return StitchHit(StitchKind.BACKSTITCH, bestLine, pattern.backstitches[bestLine].color)
-            if (filter == StitchFilter.BACKSTITCH) return null
+            val hasParts = StitchFilter.HALF in types || StitchFilter.QUARTER in types
+            // A part stitch in the tapped square wins over a line further than the normal reach.
+            val lineWins = bestLine >= 0 && (bestDist <= lineReach || (bestDist <= reach && !(hasParts && partIn(pattern, x, y, color, types))))
+            if (lineWins) return StitchHit(StitchKind.BACKSTITCH, bestLine, pattern.backstitches[bestLine].color)
         }
         if (!pattern.inBounds(x, y)) return null
         val cell = pattern.index(x, y)
         val c = pattern.cells[cell]
-        if ((filter == StitchFilter.ALL || filter == StitchFilter.FULL) && c >= 0 && (color < 0 || c == color)) return StitchHit(StitchKind.FULL, cell, c)
-        if (filter == StitchFilter.FULL) return null
+        if (full && c >= 0 && (color < 0 || c == color)) return StitchHit(StitchKind.FULL, cell, c)
         var bestPart = -1
         var partDist = Float.MAX_VALUE
         pattern.partials.forEachIndexed { i, p ->
-            if (p.x != x || p.y != y || (color >= 0 && p.color != color) || !filter.allows(StitchKind.PARTIAL, p.kind)) return@forEachIndexed
+            if (p.x != x || p.y != y || (color >= 0 && p.color != color) || !StitchFilter.shows(types, StitchKind.PARTIAL, p.kind)) return@forEachIndexed
             val (px, py) = centreOf(p.kind)
             val d = hypot(fx - x - px, fy - y - py)
             if (d < partDist) { partDist = d; bestPart = i }
@@ -77,22 +94,25 @@ object StitchHits {
         return null
     }
 
+    private fun partIn(pattern: Pattern, x: Int, y: Int, color: Int, types: Set<StitchFilter>): Boolean =
+        pattern.partials.any { it.x == x && it.y == y && (color < 0 || it.color == color) && StitchFilter.shows(types, StitchKind.PARTIAL, it.kind) }
+
     /**
-     * Every stitch of the picked type in [cells] (for a swipe): part stitches in those squares,
+     * Every shown stitch in [cells] (for a swipe): part stitches in those squares,
      * and backstitch lines that run through or along them.
      */
-    fun inCells(pattern: Pattern, cells: Collection<Int>, filter: StitchFilter, color: Int = -1): List<StitchHit> {
+    fun inCells(pattern: Pattern, cells: Collection<Int>, types: Set<StitchFilter>, color: Int = -1): List<StitchHit> {
         val set = cells.toHashSet()
         val out = ArrayList<StitchHit>()
-        if (filter == StitchFilter.ALL || filter == StitchFilter.FULL) {
+        if (StitchFilter.FULL in types) {
             for (i in cells) { val c = pattern.cells.getOrElse(i) { -1 }; if (c >= 0 && (color < 0 || c == color)) out += StitchHit(StitchKind.FULL, i, c) }
         }
-        if (filter == StitchFilter.HALF || filter == StitchFilter.QUARTER || filter == StitchFilter.ALL) {
+        if (StitchFilter.HALF in types || StitchFilter.QUARTER in types) {
             pattern.partials.forEachIndexed { i, p ->
-                if (pattern.index(p.x, p.y) in set && (color < 0 || p.color == color) && filter.allows(StitchKind.PARTIAL, p.kind)) out += StitchHit(StitchKind.PARTIAL, i, p.color)
+                if (pattern.index(p.x, p.y) in set && (color < 0 || p.color == color) && StitchFilter.shows(types, StitchKind.PARTIAL, p.kind)) out += StitchHit(StitchKind.PARTIAL, i, p.color)
             }
         }
-        if (filter == StitchFilter.BACKSTITCH) {
+        if (StitchFilter.BACKSTITCH in types) {
             pattern.backstitches.forEachIndexed { i, b ->
                 if (color >= 0 && b.color != color) return@forEachIndexed
                 // The line's middle, nudged into a square it touches.
