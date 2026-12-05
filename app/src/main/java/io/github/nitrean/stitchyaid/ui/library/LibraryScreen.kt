@@ -79,7 +79,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${lines.size} colours. Tick the ones you still need. ${tickedHere.size} ticked.",
+                        "${lines.size} colours. Tick a colour when you need it, untick it when you have it. ${tickedHere.size} needed.",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,7 +148,7 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
                 Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(if (ticked) "Need it" else "", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(if (ticked) "Need it" else "Have it", style = MaterialTheme.typography.labelLarge, color = if (ticked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         // The row handles the tap, so the box itself only shows the state.
         Checkbox(checked = ticked, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp, end = 8.dp).scale(1.5f))
     }
