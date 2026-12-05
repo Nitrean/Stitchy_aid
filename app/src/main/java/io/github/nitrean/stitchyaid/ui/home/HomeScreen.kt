@@ -72,7 +72,6 @@ import io.github.nitrean.stitchyaid.ui.common.PatternThumbnail
 import io.github.nitrean.stitchyaid.ui.common.TopBarButton
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import java.text.NumberFormat
-import java.util.Calendar
 
 /** Progress figures for one project, worked out once per change. */
 class ProjectStats(p: Project) {
@@ -121,9 +120,6 @@ fun HomeScreen(vm: AppViewModel) {
                 verticalArrangement = Arrangement.spacedBy(Sizes.Gap),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(greeting(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
                 if (latest != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         ContinueCard(latest, stats.getValue(latest.id), wide, onOpen = { vm.openProject(latest.id) }, onContinue = {
@@ -157,7 +153,7 @@ fun HomeScreen(vm: AppViewModel) {
                 } else if (vm.loaded && shown.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
-                            if (showFinished) "No finished patterns yet. You'll get there!" else "Everything is finished. Well done! Tap \"Add new\" for your next pattern.",
+                            if (showFinished) "None finished yet." else "All finished ✓",
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
@@ -183,12 +179,6 @@ fun HomeScreen(vm: AppViewModel) {
     if (addMenu) AddNewSheet(vm) { addMenu = false }
 }
 
-private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> "Good morning. Ready to stitch?"
-    in 12..17 -> "Good afternoon. Ready to stitch?"
-    else -> "Good evening. Ready to stitch?"
-}
-
 /** The Add new menu: a pattern file, or scanning a paper pattern. Needlework works out what kind of file it is. */
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -203,36 +193,30 @@ fun AddNewSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Add new", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-            AddOption(
-                "File",
-                "A pattern you downloaded or were sent, or a PDF. Needlework works out the rest.",
-                Icons.Filled.FileOpen,
-            ) { picker.launch(arrayOf("*/*")) }
-            AddOption(
-                "Scan",
-                "Take photos of a paper pattern, or use pictures you already have.",
-                Icons.Filled.DocumentScanner,
-            ) { onDismiss(); vm.openScanner() }
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                AddOption("File", "PDF or pattern file", Icons.Filled.FileOpen, Modifier.weight(1f)) { picker.launch(arrayOf("*/*")) }
+                AddOption("Scan", "Photo or picture", Icons.Filled.DocumentScanner, Modifier.weight(1f)) { onDismiss(); vm.openScanner() }
+            }
             TextButton(onClick = { onDismiss(); vm.openDemos() }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
-                Text("Or try one of our free patterns", style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Outlined.Spa, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Free patterns", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
 }
 
 @Composable
-private fun AddOption(title: String, text: String, icon: ImageVector, onClick: () -> Unit) {
-    Panel(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 104.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+private fun AddOption(title: String, text: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    // A big square tile: a large icon, one word, and a few small words underneath.
+    Panel(onClick = onClick, modifier = modifier.heightIn(min = 160.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
-                Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
-            ) { Icon(icon, contentDescription = null, modifier = Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary) }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLarge)
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            ) { Icon(icon, contentDescription = null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary) }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -243,11 +227,6 @@ private fun EmptyHome(onAdd: () -> Unit, onDemos: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Outlined.Spa, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
             Text("No patterns yet", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Add a pattern file or PDF, scan a paper pattern, or start with one of ours.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Button(onClick = onAdd, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
                 Icon(Icons.Filled.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -267,11 +246,10 @@ private fun ContinueCard(p: Project, stats: ProjectStats, wide: Boolean, onOpen:
     Panel(onClick = onOpen, modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
         val details: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Last worked on", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(p.pattern.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 ThinProgress(stats.percent / 100f)
                 Text(
-                    "${stats.percent}% done · ${nf.format(stats.total - stats.done)} stitches to go",
+                    "${stats.percent}% · ${nf.format(stats.total - stats.done)} to go",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Button(onClick = onContinue, modifier = Modifier.heightIn(min = 68.dp).padding(top = 4.dp)) {
@@ -317,7 +295,7 @@ fun ProjectTile(p: Project, stats: ProjectStats, onOpen: () -> Unit) {
             Text(p.pattern.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             ThinProgress(stats.percent / 100f)
             Text(
-                if (stats.finished) "Finished" else "${stats.percent}% · ${stats.coloursFinished} of ${stats.colourCount} colours done",
+                if (stats.finished) "Finished ✓" else "${stats.percent}%",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

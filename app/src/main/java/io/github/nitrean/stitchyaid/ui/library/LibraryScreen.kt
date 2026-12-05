@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Inventory2
+import io.github.nitrean.stitchyaid.ui.common.Fold
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -72,39 +74,33 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BigChip("All patterns", selected == null) { projectId = null }
-                    for (p in projects) BigChip(p.pattern.title, p.id == selected?.id) { projectId = p.id }
+                Fold("Pattern", Icons.Filled.Inventory2, value = selected?.pattern?.title ?: "All patterns") { close ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BigChip("All patterns", selected == null) { projectId = null; close() }
+                        for (p in projects) BigChip(p.pattern.title, p.id == selected?.id) { projectId = p.id; close() }
+                    }
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Tick the colours you still need, so you remember them next time you're at the shop. Untick a colour once you have it.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "${tickedHere.size} of ${lines.size} colours still needed",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BigChip("All colours", !onlyTicked) { onlyTicked = false }
-                        BigChip("Still needed", onlyTicked) { onlyTicked = true }
-                        LabelButton("Copy ticked colours", Icons.Filled.ContentCopy, {
-                            clipboard.setText(AnnotatedString(tickedList(tickedHere)))
-                            vm.notice = Notice("Copied", "The ticked colour codes are copied. Paste them into a note or a message.")
-                        }, outlined = true, enabled = tickedHere.isNotEmpty())
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BigChip("All (${lines.size})", !onlyTicked) { onlyTicked = false }
+                    BigChip("Need (${tickedHere.size})", onlyTicked) { onlyTicked = true }
+                    LabelButton("Copy", Icons.Filled.ContentCopy, {
+                        clipboard.setText(AnnotatedString(tickedList(tickedHere)))
+                        vm.notice = Notice("Copied", "Paste it into a note or message.")
+                    }, outlined = true, enabled = tickedHere.isNotEmpty())
                 }
             }
             if (shown.isEmpty()) {
                 item {
                     Text(
                         when {
-                            projects.isEmpty() -> "Add a pattern and its colours will show here."
-                            onlyTicked -> "Nothing ticked: you have every colour you need."
-                            else -> "No colours to show."
+                            projects.isEmpty() -> "No patterns yet."
+                            onlyTicked -> "Nothing needed ✓"
+                            else -> "No colours."
                         },
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -156,7 +152,6 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
                 Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (ticked) Text("Need it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         // The row handles the tap, so the box itself only shows the state.
         Checkbox(checked = ticked, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp, end = 8.dp).scale(1.5f))
     }

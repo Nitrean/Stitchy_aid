@@ -1,6 +1,9 @@
 package io.github.nitrean.stitchyaid.ui.chart
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.TouchApp
+import io.github.nitrean.stitchyaid.ui.common.Fold
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,9 +61,9 @@ fun PlanCard(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, o
             if (session.pickingStart || session.selectingArea) {
                 Text(
                     when {
-                        session.pickingStart -> "Tap the square you want to start from"
-                        session.areaCorner < 0 -> "Tap one corner of your working area"
-                        else -> "Now tap the opposite corner"
+                        session.pickingStart -> "Tap the start square"
+                        session.areaCorner < 0 -> "Tap one corner"
+                        else -> "Tap the opposite corner"
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
@@ -132,81 +135,68 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
         LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Text("Stitching plan", style = MaterialTheme.typography.headlineSmall) }
             item {
-                Text(
-                    "Stop, start or change colour whenever you like: the plan follows what you stitch.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                Fold("Work by", s.strategy.icon, value = s.strategy.label) { close ->
+                    for (st in PlanStrategy.entries) {
+                        FilterChip(
+                            selected = s.strategy == st,
+                            onClick = {
+                                vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
+                                vm.settings.changeDefaultStrategy(st)
+                                close()
+                            },
+                            label = { Text(st.label, style = MaterialTheme.typography.titleSmall) },
+                            leadingIcon = { Icon(st.icon, contentDescription = null) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        )
+                    }
+                }
             }
-            item { Text("How do you like to work?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            PlanStrategy.entries.forEach { st ->
-                item(key = "s-${st.name}") {
-                    FilterChip(
-                        selected = s.strategy == st,
-                        onClick = {
-                            vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
-                            vm.settings.changeDefaultStrategy(st)
-                        },
-                        label = {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                Text(st.label, style = MaterialTheme.typography.titleSmall)
-                                Text(st.help, style = MaterialTheme.typography.bodySmall)
+            item {
+                Fold("Start", Icons.Filled.TouchApp, value = s.start.label) { close ->
+                    for (pair in StartPoint.entries.chunked(2)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { sp ->
+                                FilterChip(
+                                    selected = s.start == sp,
+                                    onClick = {
+                                        if (sp == StartPoint.CHOSEN) {
+                                            session.pickingStart = true
+                                            onDismiss()
+                                        } else {
+                                            vm.updatePlan(s.copy(start = sp, focus = null, confirmed = true))
+                                            close()
+                                        }
+                                    },
+                                    label = { Text(sp.label, style = MaterialTheme.typography.titleSmall) },
+                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                    )
+                        }
+                    }
                 }
             }
-            item { Text("Where do you want to start?", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            StartPoint.entries.chunked(2).forEachIndexed { row, pair ->
-                item(key = "p-$row") {
+            item {
+                Fold("Working area", Icons.Filled.CropFree, value = if (s.hasArea) "Marked" else "Whole pattern") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { sp ->
-                            FilterChip(
-                                selected = s.start == sp,
-                                onClick = {
-                                    if (sp == StartPoint.CHOSEN) {
-                                        session.pickingStart = true
-                                        onDismiss()
-                                    } else {
-                                        vm.updatePlan(s.copy(start = sp, focus = null, confirmed = true))
-                                    }
-                                },
-                                label = { Text(sp.label, style = MaterialTheme.typography.titleSmall) },
-                                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                            )
+                        FilledTonalButton(onClick = { onDismiss(); vm.startAreaSelection() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                            Text(if (s.hasArea) "New area" else "Mark area", maxLines = 1)
+                        }
+                        if (s.hasArea) {
+                            FilledTonalButton(onClick = vm::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                                Text("Whole pattern", maxLines = 1)
+                            }
                         }
                     }
+                    if (s.hasArea) AreaThreads(vm, session)
                 }
             }
-            item { Text("Working area", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             item {
-                Text(
-                    if (s.hasArea) "The plan only covers the area you marked. Everything else is veiled on the chart."
-                    else "Mark a part of the pattern to work on, and the plan stays inside it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { onDismiss(); vm.startAreaSelection() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                        Text(if (s.hasArea) "Mark a new area" else "Mark an area", maxLines = 1)
-                    }
-                    if (s.hasArea) {
-                        FilledTonalButton(onClick = vm::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                            Text("Whole pattern", maxLines = 1)
-                        }
-                    }
-                }
-            }
-            if (s.hasArea) item { AreaThreads(vm, session) }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Show the plan on the chart", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text("Show on chart", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     Switch(checked = session.showPlan, onCheckedChange = { session.showPlan = it })
                 }
             }
-            item { Text("Steps still to do (${session.plan.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-            item { Text("Tap a step to do it next.", style = MaterialTheme.typography.bodyMedium) }
+            item { Text("Steps (${session.plan.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             itemsIndexed(session.plan.take(300), key = { _, st -> st.key }) { i, st ->
                 PlanRow(session, i, st, skipped = st.key in s.skipped) {
                     vm.focusStep(st.key)

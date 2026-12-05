@@ -150,15 +150,15 @@ private fun SourcePicker(actions: ScanActions) {
         verticalArrangement = Arrangement.spacedBy(Sizes.Gap),
     ) {
         Text(
-            "Turn a paper or PDF pattern into one you can tick off in the Stitcher.",
+            "Paper or PDF pattern.",
             style = MaterialTheme.typography.titleLarge,
         )
         BigButton("Take photos of a paper pattern", Icons.Filled.PhotoCamera, actions.takePhoto,
-            subtitle = "Lay the page flat in good light. You can take more than one photo for a clearer scan.")
+            subtitle = "Flat page, good light")
         BigButton("Use pictures you already have", Icons.Filled.PhotoLibrary, actions.pickPictures,
             subtitle = "Pick one or more photos or screenshots of the same chart")
         BigButton("Open a PDF pattern", Icons.Filled.PictureAsPdf, actions.pickPdf,
-            subtitle = "Needlework finds the chart page and the list of thread colours")
+            subtitle = "Finds the chart and colours")
     }
 }
 
@@ -344,7 +344,7 @@ private fun Heading(text: String) = Text(text, style = MaterialTheme.typography.
 
 @Composable
 private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanActions) {
-    Hint("Drag the four green circles onto the outside corners of the chart's grid, so only the chart is inside.")
+    Hint("Drag the green circles to the chart's corners.")
     LabelButton("Find the chart for me", Icons.Filled.AutoFixHigh, { session.findChartAgain(session.selected) }, Modifier.fillMaxWidth(), outlined = true)
     if (session.isPdf) {
         Heading("Page with the chart")
@@ -386,7 +386,7 @@ private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanAc
             }
         }
         if (session.shots.size < ScanSession.MAX_SHOTS) {
-            Hint("Glare or a shadow on one photo? Take another from a slightly different angle. Needlework combines them.")
+            Hint("Glare? Add another photo from a different angle.")
             LabelButton("Take another photo", Icons.Filled.PhotoCamera, actions.takePhoto, Modifier.fillMaxWidth(), outlined = true)
             LabelButton("Add a picture", Icons.Filled.PhotoLibrary, actions.pickPictures, Modifier.fillMaxWidth(), outlined = true)
         }
@@ -396,14 +396,14 @@ private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanAc
 @Composable
 private fun GridControls(session: ScanSession) {
     val s = session.settings
-    Hint("The green grid should sit right on the chart's own lines. Change the number of squares until it does.")
+    Hint("Match the green grid to the chart's lines.")
     Stepper("Squares across", s.across) { session.setCounts(it, s.down) }
     Stepper("Squares down", s.down) { session.setCounts(s.across, it) }
     LabelButton("Count the squares for me", Icons.Filled.AutoFixHigh, session::countForMe, Modifier.fillMaxWidth(), outlined = true)
     HorizontalDivider()
     LabeledSlider(
         "Ignore the edges of each square",
-        "More ignores more of the grid lines and symbols when reading each square's colour.",
+        "More ignores more grid lines and symbols.",
         s.cellInset, 0f..0.45f,
     ) { session.update(s.copy(cellInset = it)) }
 }
@@ -449,14 +449,14 @@ private fun LabeledSlider(label: String, help: String?, value: Float, range: Clo
 @Composable
 private fun ColourControls(session: ScanSession) {
     val c = session.colour
-    Hint("Make the colours look like the paper pattern. Cameras often make paper look yellow or blue.")
+    Hint("Make the colours match the paper.")
     LabeledSlider("Clean up the paper", "Makes the paper white and takes away most of the tint.", c.cleanPaper, 0f..1f) { session.updateColour(c.copy(cleanPaper = it)) }
     LabeledSlider("Brightness", null, c.brightness, -1f..1f) { session.updateColour(c.copy(brightness = it)) }
     LabeledSlider("Colour strength (saturation)", null, c.saturation, -1f..1f) { session.updateColour(c.copy(saturation = it)) }
     LabeledSlider("Shift all colours (hue)", null, c.hue, -180f..180f) { session.updateColour(c.copy(hue = it)) }
     HorizontalDivider()
     Heading("Take out a tint")
-    Text("Drag the dot towards the colour the photo has too much of. The middle means no change.", style = MaterialTheme.typography.bodyMedium)
+    Text("Drag the dot towards the extra tint.", style = MaterialTheme.typography.bodyMedium)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ColourWheel(c.castHue, c.castAmount, { h, a -> session.updateColour(c.copy(castHue = h, castAmount = a)) }, Modifier.size(220.dp))
     }
@@ -523,7 +523,7 @@ private fun FinishControls(session: ScanSession) {
     }
     LabeledSlider(
         if ((s.style ?: guessed) == ChartStyle.SYMBOLS) "Treat similar symbols as the same" else "Merge similar colours",
-        "Move right if one colour came out as several, left if two colours became one.",
+        "Right: merge more. Left: keep apart.",
         s.merge, 0f..1f,
     ) { session.update(s.copy(merge = it)) }
 
@@ -532,7 +532,7 @@ private fun FinishControls(session: ScanSession) {
         Heading("Colour key from the PDF")
         when {
             !session.keySearched -> Text("Reading the PDF…", style = MaterialTheme.typography.bodyLarge)
-            session.key.isEmpty() -> Text("No list of thread numbers was found in the PDF's text. Colours are matched to the nearest DMC thread.", style = MaterialTheme.typography.bodyLarge)
+            session.key.isEmpty() -> Text("No thread list found. Nearest DMC colours used.", style = MaterialTheme.typography.bodyLarge)
             else -> {
                 Text("Found ${session.key.size} threads: " + session.key.joinToString(", ") { it.label }, style = MaterialTheme.typography.bodyLarge)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -548,7 +548,7 @@ private fun FinishControls(session: ScanSession) {
         val p = result.pattern
         Heading("${p.width} × ${p.height} squares · ${p.palette.size} colours")
         if (result.style == ChartStyle.SYMBOLS) {
-            Text("Each colour stands for one symbol on the chart. Check them against the pattern's key.", style = MaterialTheme.typography.bodyMedium)
+            Text("Check against the pattern's key.", style = MaterialTheme.typography.bodyMedium)
         }
         val counts = p.stitchCounts()
         p.palette.forEachIndexed { i, e ->

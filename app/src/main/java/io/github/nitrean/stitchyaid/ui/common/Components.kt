@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -241,6 +243,59 @@ fun BusyDialog(text: String) {
             Row(Modifier.padding(32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 CircularProgressIndicator(Modifier.size(48.dp), strokeWidth = 5.dp)
                 Text(text, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+/**
+ * A fold: one row with an icon, a short name and (optionally) the current choice. Tap it and
+ * its buttons unfold underneath; tap again and they fold away. Used everywhere in the app so
+ * screens show only what's needed until a fold is opened.
+ */
+@Composable
+fun Fold(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    startOpen: Boolean = false,
+    content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable(title) { androidx.compose.runtime.mutableStateOf(startOpen) }
+    val shape = MaterialTheme.shapes.large
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column {
+            Surface(onClick = { open = !open }, color = androidx.compose.ui.graphics.Color.Transparent, shape = shape) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).background(MaterialTheme.colorScheme.primaryContainer, androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp)) }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(
+                        if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (open) "Fold away" else "Open",
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(open) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    content { open = false }
+                }
             }
         }
     }
