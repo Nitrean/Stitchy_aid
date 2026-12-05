@@ -25,6 +25,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import io.github.nitrean.stitchyaid.StitchyApp
+import io.github.nitrean.stitchyaid.update.UpdateStatus
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Inventory2
@@ -217,6 +223,26 @@ private fun FeatureButtons(vm: AppViewModel, latest: Project?, finishedCount: In
     )
     val binCount = vm.binned.size
     FeatureButton(if (binCount == 0) "Bin" else "Bin ($binCount)", "Removed patterns, kept for 30 days", Icons.Filled.Delete, quiet = true, onClick = vm::openBin)
+    UpdateButton()
+}
+
+/** Shows which build is installed and checks GitHub for a newer one when tapped. */
+@Composable
+private fun UpdateButton() {
+    val updater = (LocalContext.current.applicationContext as StitchyApp).updater
+    val scope = rememberCoroutineScope()
+    val installed = remember { runCatching { updater.installedVersion }.getOrDefault(0L) }
+    val (title, subtitle) = when (val s = updater.status) {
+        UpdateStatus.Idle -> "Check for updates" to "You have build $installed"
+        UpdateStatus.Checking -> "Checking for updates…" to "You have build $installed"
+        is UpdateStatus.Downloading -> "Downloading build ${s.build}… ${s.percent}%" to "You'll be asked to install it when it's ready"
+        is UpdateStatus.UpToDate -> "You have the newest version" to "Build ${s.build}. Tap to check again."
+        is UpdateStatus.Ready -> "Install update (build ${s.build})" to "Downloaded and ready. Tap to install."
+        UpdateStatus.Failed -> "Couldn't check for updates" to "Check the internet connection, then tap to try again"
+    }
+    FeatureButton(title, subtitle, Icons.Filled.SystemUpdate, quiet = updater.status !is UpdateStatus.Ready) {
+        if (updater.status is UpdateStatus.Ready) updater.askAgain() else scope.launch { updater.checkNow() }
+    }
 }
 
 @Composable

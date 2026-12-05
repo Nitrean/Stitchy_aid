@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
-    private val updater by lazy { AppUpdater(applicationContext) }
+    private val updater: AppUpdater get() = (application as StitchyApp).updater
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
