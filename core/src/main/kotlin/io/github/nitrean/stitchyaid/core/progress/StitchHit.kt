@@ -10,6 +10,28 @@ import kotlin.math.min
 /** The three kinds of stitch a tap can tick off. */
 enum class StitchKind { FULL, PARTIAL, BACKSTITCH }
 
+/**
+ * Which stitches can be marked: all of them, or only one type. Picking one type makes small
+ * stitches easy to hit: a tap anywhere in the square (or near a line) is enough.
+ */
+enum class StitchFilter(val label: String) {
+    ALL("All stitches"),
+    FULL("Full"),
+    HALF("Half"),
+    QUARTER("Quarter"),
+    BACKSTITCH("Backstitch");
+
+    fun allows(kind: StitchKind, part: PartialKind? = null): Boolean = when (this) {
+        ALL -> true
+        FULL -> kind == StitchKind.FULL
+        BACKSTITCH -> kind == StitchKind.BACKSTITCH
+        HALF -> kind == StitchKind.PARTIAL && (part == PartialKind.HALF_FORWARD || part == PartialKind.HALF_BACK)
+        QUARTER -> kind == StitchKind.PARTIAL && part != null && part != PartialKind.HALF_FORWARD && part != PartialKind.HALF_BACK
+    }
+
+    fun allows(p: Pattern, hit: StitchHit): Boolean = allows(hit.kind, if (hit.kind == StitchKind.PARTIAL) p.partials[hit.index].kind else null)
+}
+
 /** One stitch on the chart: a full cell, a part stitch or a backstitch line, by its index. */
 data class StitchHit(val kind: StitchKind, val index: Int, val color: Int)
 
@@ -22,25 +44,31 @@ object StitchHits {
      * hard to hit; otherwise a full stitch in the cell, otherwise the part stitch nearest the tap.
      * When [color] is 0 or more, only stitches of that colour count.
      */
-    fun at(pattern: Pattern, fx: Float, fy: Float, lineReach: Float = 0.2f, color: Int = -1): StitchHit? {
+    fun at(pattern: Pattern, fx: Float, fy: Float, lineReach: Float = 0.2f, color: Int = -1, filter: StitchFilter = StitchFilter.ALL): StitchHit? {
         val x = floor(fx).toInt()
         val y = floor(fy).toInt()
-        var bestLine = -1
-        var bestDist = Float.MAX_VALUE
-        pattern.backstitches.forEachIndexed { i, b ->
-            if (color >= 0 && b.color != color) return@forEachIndexed
-            val d = distanceToSegment(fx, fy, b.x1, b.y1, b.x2, b.y2)
-            if (d < bestDist) { bestDist = d; bestLine = i }
+        // With one type picked, the reach is generous: anywhere near is close enough.
+        val reach = if (filter == StitchFilter.BACKSTITCH) max(lineReach, WIDE_LINE_REACH) else lineReach
+        if (filter == StitchFilter.ALL || filter == StitchFilter.BACKSTITCH) {
+            var bestLine = -1
+            var bestDist = Float.MAX_VALUE
+            pattern.backstitches.forEachIndexed { i, b ->
+                if (color >= 0 && b.color != color) return@forEachIndexed
+                val d = distanceToSegment(fx, fy, b.x1, b.y1, b.x2, b.y2)
+                if (d < bestDist) { bestDist = d; bestLine = i }
+            }
+            if (bestLine >= 0 && bestDist <= reach) return StitchHit(StitchKind.BACKSTITCH, bestLine, pattern.backstitches[bestLine].color)
+            if (filter == StitchFilter.BACKSTITCH) return null
         }
-        if (bestLine >= 0 && bestDist <= lineReach) return StitchHit(StitchKind.BACKSTITCH, bestLine, pattern.backstitches[bestLine].color)
         if (!pattern.inBounds(x, y)) return null
         val cell = pattern.index(x, y)
         val c = pattern.cells[cell]
-        if (c >= 0 && (color < 0 || c == color)) return StitchHit(StitchKind.FULL, cell, c)
+        if ((filter == StitchFilter.ALL || filter == StitchFilter.FULL) && c >= 0 && (color < 0 || c == color)) return StitchHit(StitchKind.FULL, cell, c)
+        if (filter == StitchFilter.FULL) return null
         var bestPart = -1
         var partDist = Float.MAX_VALUE
         pattern.partials.forEachIndexed { i, p ->
-            if (p.x != x || p.y != y || (color >= 0 && p.color != color)) return@forEachIndexed
+            if (p.x != x || p.y != y || (color >= 0 && p.color != color) || !filter.allows(StitchKind.PARTIAL, p.kind)) return@forEachIndexed
             val (px, py) = centreOf(p.kind)
             val d = hypot(fx - x - px, fy - y - py)
             if (d < partDist) { partDist = d; bestPart = i }
@@ -48,6 +76,36 @@ object StitchHits {
         if (bestPart >= 0) return StitchHit(StitchKind.PARTIAL, bestPart, pattern.partials[bestPart].color)
         return null
     }
+
+    /**
+     * Every stitch of the picked type in [cells] (for a swipe): part stitches in those squares,
+     * and backstitch lines that run through or along them.
+     */
+    fun inCells(pattern: Pattern, cells: Collection<Int>, filter: StitchFilter, color: Int = -1): List<StitchHit> {
+        val set = cells.toHashSet()
+        val out = ArrayList<StitchHit>()
+        if (filter == StitchFilter.ALL || filter == StitchFilter.FULL) {
+            for (i in cells) { val c = pattern.cells.getOrElse(i) { -1 }; if (c >= 0 && (color < 0 || c == color)) out += StitchHit(StitchKind.FULL, i, c) }
+        }
+        if (filter == StitchFilter.HALF || filter == StitchFilter.QUARTER || filter == StitchFilter.ALL) {
+            pattern.partials.forEachIndexed { i, p ->
+                if (pattern.index(p.x, p.y) in set && (color < 0 || p.color == color) && filter.allows(StitchKind.PARTIAL, p.kind)) out += StitchHit(StitchKind.PARTIAL, i, p.color)
+            }
+        }
+        if (filter == StitchFilter.BACKSTITCH) {
+            pattern.backstitches.forEachIndexed { i, b ->
+                if (color >= 0 && b.color != color) return@forEachIndexed
+                // The line's middle, nudged into a square it touches.
+                val mx = floor((b.x1 + b.x2) / 2f - 0.001f).toInt().coerceAtLeast(0)
+                val my = floor((b.y1 + b.y2) / 2f - 0.001f).toInt().coerceAtLeast(0)
+                val near = listOf(mx to my, mx + 1 to my, mx to my + 1, mx + 1 to my + 1)
+                if (near.any { (nx, ny) -> pattern.inBounds(nx, ny) && pattern.index(nx, ny) in set }) out += StitchHit(StitchKind.BACKSTITCH, i, b.color)
+            }
+        }
+        return out
+    }
+
+    private const val WIDE_LINE_REACH = 0.7f
 
     /** Where in its cell a part stitch sits, as a fraction of the cell. Halves sit in the middle. */
     fun centreOf(kind: PartialKind): Pair<Float, Float> = when (kind) {

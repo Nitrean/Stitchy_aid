@@ -50,6 +50,9 @@ sealed interface Screen {
 }
 
 
+/** A celebration: the whole pattern finished, or one colour. */
+data class Cheer(val whole: Boolean, val text: String)
+
 /** A short message shown in a big, clear box that stays until the person taps OK. */
 data class Notice(val title: String, val text: String)
 
@@ -106,6 +109,14 @@ class ChartSession(project: Project) {
     var areaColours by mutableStateOf<List<io.github.nitrean.stitchyaid.core.plan.AreaColour>>(emptyList())
         internal set
     var showParking by mutableStateOf(true)
+
+    /** Only this type of stitch is shown bright and can be marked, so small stitches are easy to hit. */
+    var stitchFilter by mutableStateOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL)
+
+    /** "Well done" for a finished pattern (big) or a finished colour (small), or null. */
+    var cheer by mutableStateOf<Cheer?>(null)
+    internal var finishedColours: Set<Int> = tracker.colorProgress().filter { it.total > 0 && it.isFinished }.map { it.color }.toSet()
+    internal var wasFinished: Boolean = tracker.totalStitches > 0 && tracker.doneStitches >= tracker.totalStitches
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -523,7 +534,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (p.inBounds(x, y)) toggleCell(p.index(x, y))
             return false
         }
-        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight) ?: return false
+        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight, c.stitchFilter) ?: return false
         if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) return toggleCell(hit.index)
         if (!c.tracker.toggle(hit)) return false
         changed(c)
@@ -546,6 +557,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = chart ?: return false
         if (cells.isEmpty() || c.pickingStart || c.selectingArea) return false
         val p = c.project.pattern
+        val filter = c.stitchFilter
+        if (filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL && filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL) {
+            // One type picked: mark every stitch of that type along the swipe.
+            val hits = io.github.nitrean.stitchyaid.core.progress.StitchHits.inCells(p, cells.toList(), filter, c.highlight)
+            val first = hits.firstOrNull() ?: return false
+            if (!c.tracker.markHits(hits, !c.tracker.isDone(first))) return false
+            changed(c)
+            return true
+        }
         val keep = cells.filter { i -> val col = p.cells.getOrElse(i) { -1 }; col >= 0 && (c.highlight < 0 || col == c.highlight) }
         val firstFilled = keep.firstOrNull() ?: return false
         if (!c.tracker.mark(keep.toIntArray(), !c.tracker.isDone(firstFilled))) return false
@@ -713,10 +733,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun changed(c: ChartSession) {
         c.version++
+        cheerIfDone(c)
         c.showWelcome = false
         dirty = true
         scheduleSave()
     }
+
+    /** A big "Well done" when the last stitch of the pattern is marked, a small one when a colour is finished. */
+    private fun cheerIfDone(c: ChartSession) {
+        val t = c.tracker
+        val finishedNow = t.totalStitches > 0 && t.doneStitches >= t.totalStitches
+        val colours = t.colorProgress().filter { it.total > 0 && it.isFinished }.map { it.color }.toSet()
+        val newColour = (colours - c.finishedColours).firstOrNull()
+        when {
+            finishedNow && !c.wasFinished -> c.cheer = Cheer(true, c.project.pattern.title)
+            newColour != null && !finishedNow -> c.pattern(newColour)?.let { c.cheer = Cheer(false, it) }
+        }
+        c.finishedColours = colours
+        c.wasFinished = finishedNow
+    }
+
+    private fun ChartSession.pattern(color: Int): String? = project.pattern.palette.getOrNull(color)?.let { "${it.thread.label} finished ✓" }
 
     /** Saves shortly after the last change, so there is never a Save button to forget. */
     private fun scheduleSave() {

@@ -29,7 +29,9 @@ class ProgressTracker(
     private val recent = ArrayDeque<Int>()
 
     /** One user action: the cells it changed and the value each had before. */
-    private class Step(val cells: IntArray, val before: BooleanArray, val kind: StitchKind)
+    private class Step(val cells: IntArray, val before: BooleanArray, val kinds: Array<StitchKind>) {
+        constructor(cells: IntArray, before: BooleanArray, kind: StitchKind) : this(cells, before, Array(cells.size) { kind })
+    }
 
     init {
         done.forEach { i ->
@@ -74,6 +76,23 @@ class ProgressTracker(
     fun togglePartial(i: Int): Boolean {
         if (i !in pattern.partials.indices) return false
         push(Step(intArrayOf(i), booleanArrayOf(isPartialDone(i)), StitchKind.PARTIAL))
+        return true
+    }
+
+    /**
+     * Marks or unmarks stitches of any kind (full, part or backstitch) as one undoable step, for a
+     * swipe while one stitch type is picked. Returns true if anything changed.
+     */
+    fun markHits(hits: List<StitchHit>, value: Boolean): Boolean {
+        val changed = hits.distinctBy { it.kind to it.index }.filter { h ->
+            when (h.kind) {
+                StitchKind.FULL -> pattern.cells.getOrElse(h.index) { Pattern.EMPTY } >= 0
+                StitchKind.PARTIAL -> h.index in pattern.partials.indices
+                StitchKind.BACKSTITCH -> h.index in pattern.backstitches.indices
+            } && isDone(h) != value
+        }
+        if (changed.isEmpty()) return false
+        push(Step(IntArray(changed.size) { changed[it].index }, BooleanArray(changed.size) { !value }, Array(changed.size) { changed[it].kind }))
         return true
     }
 
@@ -139,11 +158,12 @@ class ProgressTracker(
         for (k in step.cells.indices) {
             val i = step.cells[k]
             val value = if (forward) !step.before[k] else step.before[k]
-            if (step.kind == StitchKind.BACKSTITCH) {
+            val kind = step.kinds[k]
+            if (kind == StitchKind.BACKSTITCH) {
                 doneBack.set(i, value)
                 continue
             }
-            if (step.kind == StitchKind.PARTIAL) {
+            if (kind == StitchKind.PARTIAL) {
                 donePart.set(i, value)
                 continue
             }

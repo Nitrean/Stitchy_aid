@@ -12,6 +12,7 @@ import io.github.nitrean.stitchyaid.core.progress.CellSet
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.core.progress.StitchHits
 import io.github.nitrean.stitchyaid.core.progress.StitchKind
+import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,5 +126,36 @@ class SymbolMaskTest {
         kotlin.test.assertTrue(io.similarity(clean, merged) > 0.95)
         kotlin.test.assertEquals(null, io.fromSquare(IntArray(48 * 48) { 0xFFFFFF }, 48))
         kotlin.test.assertTrue(io.decode(io.encode(clean))!!.contentEquals(clean))
+    }
+}
+
+class StitchFilterTest {
+    @kotlin.test.Test fun pickedTypeIsEasyToHit() {
+        val red = io.github.nitrean.stitchyaid.core.model.PaletteEntry(io.github.nitrean.stitchyaid.core.model.ThreadColor("DMC", "321", "Red", 0xC72B3B), "X")
+        val cells = IntArray(16) { 0 }.also { it[5] = -1; it[6] = -1 }
+        val p = io.github.nitrean.stitchyaid.core.model.Pattern(
+            "t", 4, 4, listOf(red), cells,
+            partials = listOf(
+                io.github.nitrean.stitchyaid.core.model.PartialStitch(1, 1, io.github.nitrean.stitchyaid.core.model.PartialKind.QUARTER_TOP_LEFT, 0),
+                io.github.nitrean.stitchyaid.core.model.PartialStitch(2, 1, io.github.nitrean.stitchyaid.core.model.PartialKind.HALF_FORWARD, 0),
+            ),
+            backstitches = listOf(io.github.nitrean.stitchyaid.core.model.Backstitch(0f, 4f, 4f, 4f, 0)),
+        )
+        // Backstitch picked: a tap in the middle of a full square near the bottom still finds the line.
+        kotlin.test.assertEquals(StitchKind.BACKSTITCH, StitchHits.at(p, 1.5f, 3.4f, filter = StitchFilter.BACKSTITCH)!!.kind)
+        kotlin.test.assertEquals(StitchKind.FULL, StitchHits.at(p, 1.5f, 3.4f)!!.kind)
+        // Quarter picked: anywhere in its square.
+        kotlin.test.assertEquals(0, StitchHits.at(p, 1.9f, 1.9f, filter = StitchFilter.QUARTER)!!.index)
+        kotlin.test.assertEquals(null, StitchHits.at(p, 2.5f, 1.5f, filter = StitchFilter.QUARTER))
+        kotlin.test.assertEquals(1, StitchHits.at(p, 2.5f, 1.5f, filter = StitchFilter.HALF)!!.index)
+        kotlin.test.assertEquals(null, StitchHits.at(p, 0.5f, 0.5f, filter = StitchFilter.HALF))
+        // Swiping along the bottom row with Backstitch picked marks the line; all in one undo.
+        val hits = StitchHits.inCells(p, listOf(12, 13, 14, 15), StitchFilter.BACKSTITCH)
+        kotlin.test.assertEquals(1, hits.size)
+        val t = io.github.nitrean.stitchyaid.core.progress.ProgressTracker(p)
+        kotlin.test.assertTrue(t.markHits(StitchHits.inCells(p, listOf(5, 6), StitchFilter.ALL) + hits, true))
+        kotlin.test.assertTrue(t.isPartialDone(0) && t.isPartialDone(1) && t.isBackstitchDone(0))
+        t.undo()
+        kotlin.test.assertTrue(!t.isPartialDone(0) && !t.isBackstitchDone(0))
     }
 }
