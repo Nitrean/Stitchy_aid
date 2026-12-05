@@ -604,7 +604,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // While one colour is picked, only that colour can be marked, so a slip of the finger can't mark another.
         if (c.highlight >= 0 && color != c.highlight) return
         val changedAny = when (c.markMode) {
-            MarkMode.ONE -> c.tracker.toggle(cell)
+            MarkMode.ONE, MarkMode.SWIPE -> c.tracker.toggle(cell)
             MarkMode.AREA -> c.tracker.mark(c.tracker.sameColorArea(cell), !c.tracker.isDone(cell))
         }
         if (changedAny) {
