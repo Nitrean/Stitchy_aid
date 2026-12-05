@@ -223,7 +223,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
                 ColourListHeader(session)
                 ColourList(session, Modifier.heightIn(max = 520.dp)) { showColours = false }
                 Spacer(Modifier.height(12.dp))
-                LabelButton("Threads to buy", Icons.Filled.Inventory2, { showColours = false; vm.openLibrary(session.project.id) }, outlined = true)
+                LabelButton("Threads needed", Icons.Filled.Inventory2, { showColours = false; vm.openLibrary(session.project.id) }, outlined = true)
             }
         }
     }

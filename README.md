@@ -29,7 +29,7 @@ easy to go back.
   stitches you did this time.
 - **Thread library.** Every colour the patterns use, per project and for all
   projects together: skeins needed, skeins still to stitch, what you already
-  have (+/−), and what to buy. Colour codes only, no shops. "Copy shopping list"
+  have (+/−), and which colours are still needed. Colour codes only. "Copy colour list"
   puts the list on the clipboard.
 - **Picture to pattern.** Turn a photo into a pattern with whole-picture controls
   only (no brushes): size and fabric, styles (painting, cartoon, poster, pop art,

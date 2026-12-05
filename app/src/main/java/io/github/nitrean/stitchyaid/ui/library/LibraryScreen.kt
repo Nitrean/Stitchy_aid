@@ -60,13 +60,13 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
  * The thread library: every colour the patterns use, how many skeins each needs,
- * how many are already in the sewing box, and what to buy. Codes only, no shops.
+ * how many are already in the sewing box, and which colours are still needed. Codes only.
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     var projectId by rememberSaveable { mutableStateOf(startProjectId) }
-    var onlyToBuy by rememberSaveable { mutableStateOf(false) }
+    var onlyMissing by rememberSaveable { mutableStateOf(false) }
     val projects = vm.active
     val selected = projects.firstOrNull { it.id == projectId }
     val owned = vm.owned
@@ -74,7 +74,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
         ThreadUsage.library(if (selected != null) listOf(selected) else projects, owned)
             .let { all -> if (selected != null) all.filter { it.skeinsNeeded > 0 } else all }
     }
-    val shown = if (onlyToBuy) lines.filter { it.toBuy > 0 } else lines
+    val shown = if (onlyMissing) lines.filter { it.missing > 0 } else lines
     val clipboard = LocalClipboardManager.current
 
     AppScaffold(title = if (selected != null) "Threads: ${selected.pattern.title}" else "Thread library", onBack = vm::back, onHome = vm::home) {
@@ -92,11 +92,11 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val needed = lines.sumOf { it.skeinsLeft }
-                val toBuy = lines.sumOf { it.toBuy }
+                val missing = lines.sumOf { it.missing }
                 Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "${lines.count { it.skeinsNeeded > 0 }} colours · $needed skeins still needed · $toBuy to buy",
+                            "${lines.count { it.skeinsNeeded > 0 }} colours · $needed skeins still to stitch · $missing more needed",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
@@ -105,12 +105,12 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigChip("Everything", !onlyToBuy) { onlyToBuy = false }
-                            BigChip("Only what to buy", onlyToBuy) { onlyToBuy = true }
-                            LabelButton("Copy shopping list", Icons.Filled.ContentCopy, {
-                                clipboard.setText(AnnotatedString(shoppingList(lines)))
-                                vm.notice = Notice("Shopping list copied", "The list of colour codes to buy is copied. Paste it into a note or message.")
-                            }, outlined = true, enabled = toBuy > 0)
+                            BigChip("Everything", !onlyMissing) { onlyMissing = false }
+                            BigChip("Only colours still needed", onlyMissing) { onlyMissing = true }
+                            LabelButton("Copy colour list", Icons.Filled.ContentCopy, {
+                                clipboard.setText(AnnotatedString(neededList(lines)))
+                                vm.notice = Notice("Colour list copied", "The colour codes you still need are copied. Paste it into a note or message.")
+                            }, outlined = true, enabled = missing > 0)
                         }
                     }
                 }
@@ -120,7 +120,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                     Text(
                         when {
                             projects.isEmpty() -> "Add a pattern and its threads will show here."
-                            onlyToBuy -> "Nothing to buy. You have every thread you still need."
+                            onlyMissing -> "You have every thread you still need."
                             else -> "No threads to show."
                         },
                         style = MaterialTheme.typography.bodyLarge,
@@ -134,10 +134,10 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     }
 }
 
-private fun shoppingList(lines: List<LibraryLine>): String = buildString {
-    appendLine("Threads to buy:")
-    for (l in lines.filter { it.toBuy > 0 }) {
-        appendLine("${l.thread.label} ${l.thread.name}: ${l.toBuy} ${if (l.toBuy == 1) "skein" else "skeins"}")
+private fun neededList(lines: List<LibraryLine>): String = buildString {
+    appendLine("Colours still needed:")
+    for (l in lines.filter { it.missing > 0 }) {
+        appendLine("${l.thread.label} ${l.thread.name}: ${l.missing} ${if (l.missing == 1) "skein" else "skeins"}")
     }
 }
 
@@ -151,10 +151,10 @@ private fun BigChip(text: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** One thread as a tile: a big colour swatch with its code, how much is needed, and what to buy. */
+/** One thread as a tile: a big colour swatch with its code and how much is still needed. */
 @Composable
 private fun ThreadTile(line: LibraryLine, showProjects: Boolean, onOwned: (Int) -> Unit) {
-    val border = if (line.toBuy > 0) BorderStroke(3.dp, MaterialTheme.colorScheme.secondary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    val border = if (line.missing > 0) BorderStroke(3.dp, MaterialTheme.colorScheme.secondary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     val swatch = Color(0xFF000000.toInt() or line.thread.rgb)
     val onSwatch = if (ColorMath.luminance(line.thread.rgb) < 0.35) Color.White else Color.Black
     Column(
@@ -165,10 +165,10 @@ private fun ThreadTile(line: LibraryLine, showProjects: Boolean, onOwned: (Int) 
     ) {
         Box(Modifier.fillMaxWidth().height(96.dp).background(swatch).padding(12.dp)) {
             Text(line.thread.label, style = MaterialTheme.typography.headlineSmall, color = onSwatch, modifier = Modifier.align(Alignment.BottomStart))
-            if (line.toBuy > 0) {
+            if (line.missing > 0) {
                 Surface(color = MaterialTheme.colorScheme.secondary, shape = RoundedCornerShape(8.dp), modifier = Modifier.align(Alignment.TopEnd)) {
                     Text(
-                        "Buy ${line.toBuy}",
+                        "Need ${line.missing} more",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSecondary,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
