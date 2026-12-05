@@ -60,16 +60,28 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Pre-computed colours for drawing one pattern quickly. */
-private class ChartPalette(pattern: Pattern) {
-    /** Finished stitches: the real thread colour. */
+private class ChartPalette(pattern: Pattern, paper: Boolean) {
+    /** Finished stitches: the real thread colour, so the chart looks like the stitched fabric. */
     val done = pattern.palette.map { Color(0xFF000000.toInt() or it.thread.rgb) }
-    /** Not yet stitched: a pale version, so the symbol stands out. */
-    val todo = pattern.palette.map { Color(0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.55f)) }
-    val todoArgb = pattern.palette.map { 0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.55f) }
+    /** Not yet stitched: white like a printed chart, or a pale version of the thread so the symbol stands out. */
+    val todoArgb = pattern.palette.map { if (paper) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.55f) }
+    val todo = todoArgb.map { Color(it) }
+    /** Not-yet-stitched squares of the colour picked on its own: they must stand out from everything else. */
+    /** Part stitches still to do: always a pale thread colour, as they have no symbol of their own. */
+    val partTodo = pattern.palette.map { Color(0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.45f)) }
+    val picked = if (paper) pattern.palette.map { PICKED } else todo
     val doneArgb = pattern.palette.map { 0xFF000000.toInt() or it.thread.rgb }
-    /** Symbol colour that reads best on the pale background. */
+    /** Symbol colour that reads best on the not-yet-stitched background. */
     val symbolColor = pattern.palette.map {
-        if (ColorMath.luminance(ColorMath.tint(it.thread.rgb, 0.55f)) > 0.35) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        if (paper || ColorMath.luminance(ColorMath.tint(it.thread.rgb, 0.55f)) > 0.35) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    /** The designer's own symbols, copied from the chart, as pictures drawn in [symbolColor]; null where there is none. */
+    val masks: List<Bitmap?> = pattern.palette.map { e ->
+        io.github.nitrean.stitchyaid.core.model.SymbolMask.decode(e.symbolMask)?.let { bytes ->
+            val n = io.github.nitrean.stitchyaid.core.model.SymbolMask.SIZE
+            val px = IntArray(n * n) { (bytes[it].toInt() and 0xFF) shl 24 }
+            Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).extractAlpha()
+        }
     }
     val fabric = Color(0xFF000000.toInt() or pattern.fabricColor)
     val fabricArgb = 0xFF000000.toInt() or pattern.fabricColor
@@ -107,6 +119,8 @@ private class Overview(val pattern: Pattern) {
 }
 
 private val DIM = Color(0xFFEDEDED)
+/** Squares of the picked colour still to stitch, on the white printed-chart look. */
+private val PICKED = Color(0xFFFFE07A)
 private val GRID_THIN = Color(0x55000000)
 private val GRID_THICK = Color(0xFF222222)
 private val RECENT = Color(0xFFE65100)
@@ -132,13 +146,19 @@ fun ChartCanvas(
     onViewChanged: () -> Unit,
     onRotate: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    /** Not-yet-stitched squares white with black symbols, like the printed chart. */
+    paperLook: Boolean = false,
+    /** A long press on a stitch, at ([x], [y]) in squares. */
+    onLongPress: (x: Float, y: Float) -> Unit = { _, _ -> },
     /** In swipe mode one finger marks the stitches it passes over; two fingers still move the chart. */
     swipe: Boolean = false,
     onSwipe: (IntArray) -> Unit = {},
 ) {
     val pattern = session.project.pattern
-    val palette = remember(pattern) { ChartPalette(pattern) }
-    val overview = remember(pattern) { Overview(pattern) }
+    val palette = remember(pattern, paperLook) { ChartPalette(pattern, paperLook) }
+    val overview = remember(pattern, paperLook) { Overview(pattern) }
+    val maskPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
+    val maskRect = remember { android.graphics.RectF() }
     val symbolPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD } }
     val rulerPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = android.graphics.Color.BLACK; typeface = Typeface.DEFAULT_BOLD } }
     val locked = session.locked
@@ -174,6 +194,7 @@ fun ChartCanvas(
                     var swiping = false
                     var multi = false
                     var lastCell: Pair<Int, Int>? = null
+                    var swipeStart = 0L
                     val path = LinkedHashSet<Int>()
                     val first = awaitFirstDown(requireUnconsumed = false)
                     do {
@@ -185,6 +206,7 @@ fun ChartCanvas(
                             val change = event.changes.firstOrNull { it.id == first.id } ?: event.changes.first()
                             if (!swiping && (change.position - first.position).getDistance() > viewConfiguration.touchSlop) {
                                 swiping = true
+                                swipeStart = change.uptimeMillis
                                 lastCell = viewport.cellAt(toLocal(first.position))
                                 lastCell?.let { path += pattern.index(it.first, it.second) }
                             }
@@ -202,8 +224,10 @@ fun ChartCanvas(
                             }
                         }
                         if (swiping) {
-                            // A second finger came down mid-swipe: keep what was swiped, then let the chart move.
-                            if (path.isNotEmpty()) onSwipe(path.toIntArray())
+                            // A second finger came down mid-swipe. Just after the start, it was really a
+                            // two-finger move with one finger a little early: mark nothing. Later, keep the swipe.
+                            val early = event.changes.first().uptimeMillis - swipeStart < TWO_FINGER_GRACE_MS
+                            if (path.isNotEmpty() && !early) onSwipe(path.toIntArray())
                             path.clear(); swiped = emptyList(); swiping = false
                         }
                         if (!cancelled && locked) continue
@@ -254,7 +278,12 @@ fun ChartCanvas(
                 }
             }
             .pointerInput(pattern) {
-                detectTapGestures { pos ->
+                detectTapGestures(
+                    onLongPress = { pos ->
+                        val local = toLocal(pos)
+                        if (viewport.cellAt(local) != null) onLongPress((local.x - viewport.offsetX) / viewport.scale, (local.y - viewport.offsetY) / viewport.scale)
+                    },
+                ) { pos ->
                     val local = toLocal(pos)
                     val cell = viewport.cellAt(local) ?: return@detectTapGestures
                     if (viewport.cellDp < MIN_TAP_CELL_DP) {
@@ -332,7 +361,21 @@ fun ChartCanvas(
                     symbolPaint.color = palette.symbolColor[c]
                     val cx = ox + (x + 0.5f) * scale
                     val cy = oy + (y + 0.5f) * scale
-                    if (turned) {
+                    val mask = palette.masks[c]
+                    if (mask != null) {
+                        // The designer's own symbol, as printed. It covers the inside of the square (the edge holds grid lines).
+                        val half = scale * (0.5f - 1f / 12f)
+                        maskRect.set(cx - half, cy - half, cx + half, cy + half)
+                        maskPaint.color = palette.symbolColor[c]
+                        if (turned) {
+                            canvas.save()
+                            canvas.rotate(-rotation, cx, cy)
+                            canvas.drawBitmap(mask, null, maskRect, maskPaint)
+                            canvas.restore()
+                        } else {
+                            canvas.drawBitmap(mask, null, maskRect, maskPaint)
+                        }
+                    } else if (turned) {
                         // Symbols stay upright when the chart is turned.
                         canvas.save()
                         canvas.rotate(-rotation, cx, cy)
@@ -466,6 +509,7 @@ private fun DrawScope.drawCells(
             val color = when {
                 highlight >= 0 && c != highlight -> DIM
                 tracker.isDone(i) -> palette.done[c]
+                highlight >= 0 -> palette.picked[c]
                 else -> palette.todo[c]
             }
             drawRect(color, Offset(ox + x * scale, top), cell)
@@ -481,7 +525,7 @@ private fun DrawScope.drawPartials(pattern: Pattern, tracker: ProgressTracker, p
         val color = when {
             highlight >= 0 && p.color != highlight -> DIM
             tracker.isPartialDone(i) -> palette.done[p.color]
-            else -> palette.todo[p.color]
+            else -> palette.partTodo[p.color]
         }
         val left = ox + p.x * scale
         val top = oy + p.y * scale
@@ -583,7 +627,10 @@ private const val SYMBOL_CELL_DP = 16f
 private const val MAX_RECTS = 40_000L
 private const val RECENT_OUTLINED = 8
 private const val ROTATE_START_DEGREES = 15f
-private const val SNAP_DEGREES = 10f
+/** A turn that ends this close to straight, sideways or upside down is put exactly straight. */
+private const val SNAP_DEGREES = 20f
 /** How close, in dp, a tap must be to a backstitch line to tick the line rather than the square. */
 private const val LINE_REACH_DP = 9f
+/** A second finger this soon after a swipe starts means the person meant to move the chart. */
+private const val TWO_FINGER_GRACE_MS = 250L
 

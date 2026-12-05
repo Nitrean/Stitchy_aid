@@ -66,6 +66,10 @@ fun SettingsScreen(vm: AppViewModel) {
                     SwitchRow("Keep the screen on while stitching", "The screen won't dim or lock while the pattern is open.", s.keepScreenOn, s::changeKeepScreenOn)
                     Divider()
                     SwitchRow("Stitching panel on the left", "On a tablet or open foldable. Handy if you hold the needle in your left hand.", s.panelLeft, s::changePanelLeft)
+                    Divider()
+                    SwitchRow("Buzz when a stitch is marked", "A short vibration tells you the mark took, without looking up from your work.", s.vibrate, s::changeVibrate)
+                    Divider()
+                    SwitchRow("Chart like the printed page", "Stitches still to do are white with black symbols, as on paper. Off: pale thread colour behind each symbol.", s.paperLook, s::changePaperLook)
                 }
                 Panel(modifier = Modifier.fillMaxWidth()) {
                     Text("New patterns are stitched", style = MaterialTheme.typography.titleSmall)

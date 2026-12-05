@@ -27,6 +27,15 @@ class AppSettings(context: Context) {
     var defaultStrategy by mutableStateOf(runCatching { PlanStrategy.valueOf(prefs.getString("strategy", null) ?: "") }.getOrDefault(PlanStrategy.BY_COLOUR))
         private set
 
+    /** Not-yet-stitched squares white with black symbols, like the printed chart (otherwise pale thread colour). */
+    var paperLook by mutableStateOf(prefs.getBoolean("paperLook", false))
+        private set
+    /** A short buzz when a stitch is marked, so you know it took without looking. */
+    var vibrate by mutableStateOf(prefs.getBoolean("vibrate", true))
+        private set
+
+    fun changePaperLook(v: Boolean) { paperLook = v; prefs.edit().putBoolean("paperLook", v).apply() }
+    fun changeVibrate(v: Boolean) { vibrate = v; prefs.edit().putBoolean("vibrate", v).apply() }
     fun changeTheme(v: ThemeChoice) { theme = v; prefs.edit().putString("theme", v.name).apply() }
     fun changePanelLeft(v: Boolean) { panelLeft = v; prefs.edit().putBoolean("panelLeft", v).apply() }
     fun changeKeepScreenOn(v: Boolean) { keepScreenOn = v; prefs.edit().putBoolean("keepScreenOn", v).apply() }

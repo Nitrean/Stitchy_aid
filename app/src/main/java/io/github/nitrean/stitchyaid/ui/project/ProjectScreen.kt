@@ -468,7 +468,7 @@ private fun compact(n: Int): String = if (n >= 10_000) "${n / 1000}k" else n.toS
 private fun ColourLine(p: Project, cp: ColorProgress) {
     val entry = p.pattern.palette[cp.color]
     Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Swatch(entry.thread.rgb, entry.symbol, 44)
+        Swatch(entry.thread.rgb, entry.symbol, 44, entry.symbolMask)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${entry.thread.label}  ${entry.thread.name}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

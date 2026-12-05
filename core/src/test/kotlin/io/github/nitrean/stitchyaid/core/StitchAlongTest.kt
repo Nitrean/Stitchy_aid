@@ -134,3 +134,32 @@ class StitchAlongTest {
         assertEquals(0, H.goalStreak(h, 13, 0))
     }
 }
+
+class SymbolMaskTest {
+    /** A 48 px square: grey grid line round the edge, coloured fill, and a black "X" (or a stray dot). */
+    private fun square(fill: Int, stray: Boolean = false): IntArray {
+        val n = 48
+        return IntArray(n * n) { i ->
+            val x = i % n; val y = i / n
+            when {
+                x == 0 || y == 0 || x == n - 1 || y == n - 1 -> 0x808080
+                x in 10..37 && (kotlin.math.abs(x - y) <= 2 || kotlin.math.abs(x - (n - 1 - y)) <= 2) -> 0x000000
+                stray && x in 30..36 && y in 6..10 -> 0x000000
+                else -> fill
+            }
+        }
+    }
+
+    @kotlin.test.Test fun copiesTheSymbolAndIgnoresStrays() {
+        val io = io.github.nitrean.stitchyaid.core.model.SymbolMask
+        val clean = io.fromSquare(square(0xF4C430), 48)!!
+        // Centre is ink, a corner is empty: an X.
+        kotlin.test.assertTrue((clean[20 * 40 + 20].toInt() and 0xFF) > 200)
+        kotlin.test.assertTrue((clean[2 * 40 + 20].toInt() and 0xFF) < 50)
+        // Same symbol on another colour, plus one sample with a stray mark: the result matches the clean one.
+        val merged = io.fromSquares(listOf(square(0x3366CC), square(0xF4C430, stray = true), square(0xFFFFFF)), 48)!!
+        kotlin.test.assertTrue(io.similarity(clean, merged) > 0.95)
+        kotlin.test.assertEquals(null, io.fromSquare(IntArray(48 * 48) { 0xFFFFFF }, 48))
+        kotlin.test.assertTrue(io.decode(io.encode(clean))!!.contentEquals(clean))
+    }
+}

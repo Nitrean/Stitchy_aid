@@ -50,8 +50,6 @@ sealed interface Screen {
     data object Bin : Screen
 }
 
-/** How a tap on the chart marks stitches. */
-enum class MarkMode(val label: String) { ONE("One stitch"), SWIPE("Swipe a row"), AREA("Whole patch") }
 
 /** A short message shown in a big, clear box that stays until the person taps OK. */
 data class Notice(val title: String, val text: String)
@@ -80,7 +78,6 @@ class ChartSession(project: Project) {
     /** Rotation of the chart on screen, in degrees. */
     var rotation by mutableStateOf(project.view.rotation)
 
-    var markMode by mutableStateOf(MarkMode.ONE)
 
     /** The side panel can be folded away so the chart gets the whole width. */
     var panelOpen by mutableStateOf(true)
@@ -347,7 +344,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
             return null
         }
-        return read.pattern to read.report.summary()
+        // The chart's own symbols: copy each one from a few squares of the printed chart.
+        busyText = "Copying the chart's symbols…"
+        val masks = withContext(Dispatchers.IO) {
+            runCatching {
+                io.github.nitrean.stitchyaid.data.ImageLoader.PdfPages(ctx, bytes).use { pages ->
+                    read.symbolSamples.mapValues { (_, list) ->
+                        val squares = list.filter { it.page < pages.count }.map { sm ->
+                            pages.renderRegion(sm.page, sm.left, sm.top, sm.width, sm.height, SYMBOL_SAMPLE_PX)
+                        }
+                        io.github.nitrean.stitchyaid.core.model.SymbolMask.fromSquares(squares, SYMBOL_SAMPLE_PX)
+                    }
+                }
+            }.getOrNull().orEmpty()
+        }
+        val palette = read.pattern.palette.mapIndexed { i, e ->
+            masks[i]?.let { e.copy(symbolMask = io.github.nitrean.stitchyaid.core.model.SymbolMask.encode(it)) } ?: e
+        }
+        val copied = palette.count { it.symbolMask.isNotEmpty() }
+        val pattern = read.pattern.copy(palette = palette)
+        val symbolsNote = if (copied > 0) "\n\nThe chart shows the designer's own symbols ($copied of ${palette.size} copied from the PDF)." else ""
+        return pattern to read.report.summary() + symbolsNote
     }
 
     /**
@@ -552,40 +569,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * A tap on the chart at ([fx], [fy]) in squares. Picks the backstitch line, part stitch or full
      * stitch under the finger; tools such as "pick the start" only need the square.
      */
-    fun tapChart(fx: Float, fy: Float, reach: Float) {
-        val c = chart ?: return
+    fun tapChart(fx: Float, fy: Float, reach: Float): Boolean {
+        val c = chart ?: return false
         val p = c.project.pattern
         val x = kotlin.math.floor(fx).toInt()
         val y = kotlin.math.floor(fy).toInt()
-        if (c.pickingStart || c.selectingArea || c.markMode == MarkMode.AREA) {
+        if (c.pickingStart || c.selectingArea) {
             if (p.inBounds(x, y)) toggleCell(p.index(x, y))
-            return
+            return false
         }
-        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight) ?: return
-        if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) {
-            toggleCell(hit.index)
-        } else if (c.tracker.toggle(hit)) {
-            changed(c)
-        }
+        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight) ?: return false
+        if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) return toggleCell(hit.index)
+        if (!c.tracker.toggle(hit)) return false
+        changed(c)
+        return true
+    }
+
+    /**
+     * A long press on a stitch shows that colour on its own, the way stitchers pick a symbol on the
+     * chart: its stitches stand out, everything else fades. A long press on the same colour shows all again.
+     */
+    fun longPressChart(fx: Float, fy: Float): Boolean {
+        val c = chart ?: return false
+        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(c.project.pattern, fx, fy, 0.2f) ?: return false
+        c.highlight = if (c.highlight == hit.color) -1 else hit.color
+        return true
     }
 
     /** A swipe went over [cells]: mark them all (or unmark them, if the first was done) as one step. */
-    fun swipeCells(cells: IntArray) {
-        val c = chart ?: return
-        if (cells.isEmpty()) return
+    fun swipeCells(cells: IntArray): Boolean {
+        val c = chart ?: return false
+        if (cells.isEmpty() || c.pickingStart || c.selectingArea) return false
         val p = c.project.pattern
         val keep = cells.filter { i -> val col = p.cells.getOrElse(i) { -1 }; col >= 0 && (c.highlight < 0 || col == c.highlight) }
-        val firstFilled = keep.firstOrNull() ?: return
-        if (c.tracker.mark(keep.toIntArray(), !c.tracker.isDone(firstFilled))) changed(c)
+        val firstFilled = keep.firstOrNull() ?: return false
+        if (!c.tracker.mark(keep.toIntArray(), !c.tracker.isDone(firstFilled))) return false
+        changed(c)
+        return true
     }
 
-    fun toggleCell(cell: Int) {
-        val c = chart ?: return
+    fun toggleCell(cell: Int): Boolean {
+        val c = chart ?: return false
         val w = c.project.pattern.width
         if (c.pickingStart) {
             c.pickingStart = false
             updatePlan(c.planSettings.copy(start = StartPoint.CHOSEN, startX = cell % w, startY = cell / w, focus = null, confirmed = true))
-            return
+            return false
         }
         if (c.selectingArea) {
             val first = c.areaCorner
@@ -598,15 +627,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.areaCorner = -1
                 updatePlan(c.planSettings.copy(area = area, focus = null, skipped = emptyList(), confirmed = true))
             }
-            return
+            return false
         }
         val color = c.project.pattern.cells.getOrElse(cell) { -1 }
         // While one colour is picked, only that colour can be marked, so a slip of the finger can't mark another.
-        if (c.highlight >= 0 && color != c.highlight) return
-        val changedAny = when (c.markMode) {
-            MarkMode.ONE, MarkMode.SWIPE -> c.tracker.toggle(cell)
-            MarkMode.AREA -> c.tracker.mark(c.tracker.sameColorArea(cell), !c.tracker.isDone(cell))
-        }
+        if (c.highlight >= 0 && color != c.highlight) return false
+        val changedAny = c.tracker.toggle(cell)
         if (changedAny) {
             // Stitching somewhere else than the plan said? The plan follows: that becomes the current step.
             if (c.tracker.isDone(cell)) {
@@ -615,6 +641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             changed(c)
         }
+        return changedAny
     }
 
     // ---- Stitching plan -----------------------------------------------------
@@ -778,5 +805,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_SCREEN = "screen"
         private const val SAVE_DELAY_MS = 800L
         private const val MAX_FILE_BYTES = 60 * 1024 * 1024
+        private const val SYMBOL_SAMPLE_PX = 64
     }
 }
