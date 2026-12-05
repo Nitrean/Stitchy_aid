@@ -34,6 +34,33 @@ class AppSettings(context: Context) {
     var vibrate by mutableStateOf(prefs.getBoolean("vibrate", true))
         private set
 
+    /** Helpers on the chart, each of which the stitcher can turn off. */
+    var showGuide by mutableStateOf(prefs.getBoolean("showGuide", true))
+        private set
+    var showNowCard by mutableStateOf(prefs.getBoolean("showNowCard", true))
+        private set
+    var showParking by mutableStateOf(prefs.getBoolean("showParking", true))
+        private set
+    var showRecent by mutableStateOf(prefs.getBoolean("showRecent", true))
+        private set
+    var showTens by mutableStateOf(prefs.getBoolean("showTens", true))
+        private set
+    var showRulers by mutableStateOf(prefs.getBoolean("showRulers", true))
+        private set
+    var showCentre by mutableStateOf(prefs.getBoolean("showCentre", true))
+        private set
+    var showWelcome by mutableStateOf(prefs.getBoolean("showWelcome", true))
+        private set
+
+    fun changeShowGuide(v: Boolean) { showGuide = v; prefs.edit().putBoolean("showGuide", v).apply() }
+    fun changeShowNowCard(v: Boolean) { showNowCard = v; prefs.edit().putBoolean("showNowCard", v).apply() }
+    fun changeShowParking(v: Boolean) { showParking = v; prefs.edit().putBoolean("showParking", v).apply() }
+    fun changeShowRecent(v: Boolean) { showRecent = v; prefs.edit().putBoolean("showRecent", v).apply() }
+    fun changeShowTens(v: Boolean) { showTens = v; prefs.edit().putBoolean("showTens", v).apply() }
+    fun changeShowRulers(v: Boolean) { showRulers = v; prefs.edit().putBoolean("showRulers", v).apply() }
+    fun changeShowCentre(v: Boolean) { showCentre = v; prefs.edit().putBoolean("showCentre", v).apply() }
+    fun changeShowWelcome(v: Boolean) { showWelcome = v; prefs.edit().putBoolean("showWelcome", v).apply() }
+
     fun changePaperLook(v: Boolean) { paperLook = v; prefs.edit().putBoolean("paperLook", v).apply() }
     fun changeVibrate(v: Boolean) { vibrate = v; prefs.edit().putBoolean("vibrate", v).apply() }
     fun changeTheme(v: ThemeChoice) { theme = v; prefs.edit().putString("theme", v.name).apply() }

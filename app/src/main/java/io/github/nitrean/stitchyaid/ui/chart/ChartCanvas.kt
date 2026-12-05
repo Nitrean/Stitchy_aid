@@ -148,6 +148,11 @@ fun ChartCanvas(
     modifier: Modifier = Modifier,
     /** Not-yet-stitched squares white with black symbols, like the printed chart. */
     paperLook: Boolean = false,
+    /** Chart helpers the stitcher can turn off in Settings. */
+    showRecent: Boolean = true,
+    showTens: Boolean = true,
+    showRulers: Boolean = true,
+    showCentre: Boolean = true,
     /** With one stitch type picked, everything else fades. */
     filter: io.github.nitrean.stitchyaid.core.progress.StitchFilter = io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL,
     /** A long press on a stitch, at ([x], [y]) in squares. */
@@ -348,7 +353,7 @@ fun ChartCanvas(
                 drawPartials(pattern, tracker, palette, highlight, scale, ox, oy, filter)
             }
 
-            if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1)
+            if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
             drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, filter)
 
             val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
@@ -391,7 +396,7 @@ fun ChartCanvas(
             }
 
             // The last few stitches marked get an orange outline so people can find their place.
-            val recent = tracker.recentCells.takeLast(RECENT_OUTLINED)
+            val recent = if (showRecent) tracker.recentCells.takeLast(RECENT_OUTLINED) else emptyList()
             if (recent.isNotEmpty()) {
                 val stroke = Stroke(width = max(3f, scale * 0.12f))
                 for (i in recent) {
@@ -470,7 +475,7 @@ fun ChartCanvas(
                 drawCircle(AREA, max(6f, scale * 0.25f), Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
             }
 
-            if (rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
+            if (showRulers && rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
         }
     }
 }
@@ -546,7 +551,7 @@ private fun DrawScope.drawPartials(
     }
 }
 
-private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int) {
+private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, tens: Boolean, centre: Boolean) {
     val top = oy + y0 * scale
     val bottom = oy + (y1 + 1) * scale
     val left = ox + x0 * scale
@@ -555,15 +560,16 @@ private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Fl
     val thick = max(2.5f, density * 1.5f)
     for (x in x0..x1 + 1) {
         val px = ox + x * scale
-        val major = x % 10 == 0 || x == pattern.width
+        val major = tens && (x % 10 == 0 || x == pattern.width)
         drawLine(if (major) GRID_THICK else GRID_THIN, Offset(px, top), Offset(px, bottom), strokeWidth = if (major) thick else thin)
     }
     for (y in y0..y1 + 1) {
         val py = oy + y * scale
-        val major = y % 10 == 0 || y == pattern.height
+        val major = tens && (y % 10 == 0 || y == pattern.height)
         drawLine(if (major) GRID_THICK else GRID_THIN, Offset(left, py), Offset(right, py), strokeWidth = if (major) thick else thin)
     }
     // A small mark at the centre of the pattern, as on paper charts.
+    if (!centre) return
     val cx = ox + pattern.width / 2f * scale
     val cy = oy + pattern.height / 2f * scale
     val r = max(6f, scale * 0.35f)

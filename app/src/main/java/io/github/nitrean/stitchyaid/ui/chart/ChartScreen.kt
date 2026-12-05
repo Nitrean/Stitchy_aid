@@ -212,6 +212,10 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             swipe = true, onSwipe = { cells -> if (vm.swipeCells(cells)) buzz(false) },
             paperLook = vm.settings.paperLook,
             filter = session.stitchFilter,
+            showRecent = vm.settings.showRecent,
+            showTens = vm.settings.showTens,
+            showRulers = vm.settings.showRulers,
+            showCentre = vm.settings.showCentre,
             onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
         )
         if (session.rotation != 0f && !session.pickingStart && !session.selectingArea) {
@@ -335,7 +339,7 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
         ProgressSummary(vm, session)
-        PlanCard(vm, session, viewport, onViewChanged, openPlan)
+        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) PlanCard(vm, session, viewport, onViewChanged, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1.4f))
             AreaButton(vm, session, Modifier.weight(1f))
@@ -457,7 +461,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProgressSummary(vm, session, compact = true)
-        CompactPlan(session, openPlan)
+        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1.4f))
             AreaButton(vm, session, Modifier.weight(1f))

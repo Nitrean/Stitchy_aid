@@ -250,7 +250,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (current is Screen.Chart) back()
         chart = ChartSession(project).also { c ->
             c.showStartGuide = settings.askHowToStart && !project.plan.confirmed && c.tracker.doneStitches == 0
-            if (c.showStartGuide) c.showWelcome = false
+            if (c.showStartGuide || !settings.showWelcome) c.showWelcome = false
+            c.showPlan = settings.showGuide
+            c.showParking = settings.showParking
         }
         navigate(Screen.Chart(id))
     }

@@ -8,6 +8,7 @@ easy to go back.
 ## Version 1.6
 
 - **Stitch type filter.** A "Stitch type" fold in the stitching panel: All, Full, Half, Quarter or Backstitch, each with how many are left. With one type picked, only that type is bright and can be marked, and you don't need to aim: a tap anywhere in the square (or near a line) is enough, backstitch lines are drawn twice as thick, and a swipe marks every stitch of that type along the way.
+- **Choose your helpers.** Settings → On the chart: turn the stitching guide, the Now card, P flags, the orange border on last stitches, thick lines every 10, row and column numbers, the centre mark and the welcome back note on or off.
 - **Well done!** A celebration when the last stitch of a pattern is marked, and a short note when a colour is finished.
 
 ## Version 1.5
