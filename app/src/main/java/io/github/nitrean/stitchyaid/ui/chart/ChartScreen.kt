@@ -64,6 +64,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,15 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         vm.updateView(ViewState(c.x, c.y, viewport.cellDp))
     }
 
+    // The plan is worked out again after every change, a moment after the last tap.
+    LaunchedEffect(session, session.version, session.highlight, session.planSettings) {
+        kotlinx.coroutines.delay(150)
+        vm.refreshPlan(session)
+    }
+    var showPlanSheet by remember { mutableStateOf(false) }
+    if (showPlanSheet) PlanSheet(vm, session, viewport, onViewChanged) { showPlanSheet = false }
+    val openPlan = { showPlanSheet = true }
+
     // Full screen: the chart only, without the system bars. Back leaves full screen first.
     BackHandler(enabled = session.fullScreen) { session.fullScreen = false }
     DisposableEffect(session.fullScreen) {
@@ -153,7 +163,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
                     ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight())
                     VerticalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
                     if (session.panelOpen) {
-                        SidePanel(vm, session, viewport, onViewChanged, Modifier.width(panelWidth).fillMaxHeight())
+                        SidePanel(vm, session, viewport, onViewChanged, openPlan, Modifier.width(panelWidth).fillMaxHeight())
                     } else {
                         FoldedPanel(vm, session, Modifier.width(96.dp).fillMaxHeight())
                     }
@@ -163,7 +173,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
                 Column(Modifier.fillMaxSize()) {
                     ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxWidth())
                     HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-                    BottomControls(vm, session, viewport, onViewChanged)
+                    BottomControls(vm, session, viewport, onViewChanged, openPlan)
                 }
             }
         }
@@ -229,13 +239,14 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
 }
 
 @Composable
-private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
+private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, modifier: Modifier) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlButton("Hide panel", Icons.AutoMirrored.Filled.KeyboardArrowRight, Modifier.weight(1f)) { session.panelOpen = false }
             ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
         ProgressSummary(session)
+        PlanCard(vm, session, viewport, onViewChanged, openPlan)
         CurrentColour(session)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1f))
@@ -258,10 +269,11 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit) {
+private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit) {
     var showColours by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ProgressSummary(session, compact = true)
+        CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1f))
             MarkModeButton(session, Modifier.weight(1f))
@@ -515,5 +527,22 @@ private fun TurnButton(vm: AppViewModel, session: ChartSession, modifier: Modifi
     ) {
         val next = if (r % 90f != 0f) 0f else r + 90f
         vm.setRotation(if (next >= 360f) 0f else next)
+    }
+}
+
+/** On narrow screens: one line with the current plan step; tap for the whole plan. */
+@Composable
+private fun CompactPlan(session: ChartSession, openPlan: () -> Unit) {
+    val step = session.plan.firstOrNull()
+    FilledTonalButton(onClick = openPlan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Text(
+            when {
+                session.pickingStart -> "Tap the square to start from"
+                step == null -> "Stitching plan"
+                else -> "Plan · Now: ${step.title} (${step.remaining} left)"
+            },
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }

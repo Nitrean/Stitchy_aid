@@ -18,6 +18,10 @@ import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
+import io.github.nitrean.stitchyaid.core.plan.PlanSettings
+import io.github.nitrean.stitchyaid.core.plan.PlanStep
+import io.github.nitrean.stitchyaid.core.plan.StartPoint
+import io.github.nitrean.stitchyaid.core.plan.StitchPlanner
 import io.github.nitrean.stitchyaid.data.ThreadInventory
 import io.github.nitrean.stitchyaid.ui.scan.ScanSession
 import androidx.core.content.FileProvider
@@ -81,6 +85,15 @@ class ChartSession(project: Project) {
 
     /** Full screen: no title bar and no panel, only the chart. */
     var fullScreen by mutableStateOf(false)
+
+    /** The stitching plan: the stitcher's choices, and the steps still to do (first is "now"). */
+    var planSettings by mutableStateOf(project.plan)
+    var plan by mutableStateOf<List<PlanStep>>(emptyList())
+        internal set
+    /** Show the current step and the next stitches on the chart. */
+    var showPlan by mutableStateOf(true)
+    /** The next tap on the chart sets where the plan starts instead of marking a stitch. */
+    var pickingStart by mutableStateOf(false)
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -406,6 +419,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleCell(cell: Int) {
         val c = chart ?: return
+        if (c.pickingStart) {
+            c.pickingStart = false
+            updatePlan(c.planSettings.copy(start = StartPoint.CHOSEN, startX = cell % c.project.pattern.width, startY = cell / c.project.pattern.width, focus = null))
+            return
+        }
         val color = c.project.pattern.cells.getOrElse(cell) { -1 }
         // While one colour is picked, only that colour can be marked, so a slip of the finger can't mark another.
         if (c.highlight >= 0 && color != c.highlight) return
@@ -413,7 +431,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             MarkMode.ONE -> c.tracker.toggle(cell)
             MarkMode.AREA -> c.tracker.mark(c.tracker.sameColorArea(cell), !c.tracker.isDone(cell))
         }
-        if (changedAny) changed(c)
+        if (changedAny) {
+            // Stitching somewhere else than the plan said? The plan follows: that becomes the current step.
+            if (c.tracker.isDone(cell)) {
+                val key = StitchPlanner.keyFor(c.project.pattern, cell, c.planSettings, c.tracker::isDone)
+                if (key != null && key != c.plan.firstOrNull()?.key) c.planSettings = c.planSettings.copy(focus = key, skipped = c.planSettings.skipped - key)
+            }
+            changed(c)
+        }
+    }
+
+    // ---- Stitching plan -----------------------------------------------------
+
+    fun updatePlan(settings: PlanSettings) {
+        val c = chart ?: return
+        c.planSettings = settings
+        dirty = true
+        scheduleSave()
+    }
+
+    /** "Later": move the current step to the end of the plan. */
+    fun skipStep(key: String) {
+        val c = chart ?: return
+        val s = c.planSettings
+        updatePlan(s.copy(skipped = (s.skipped - key) + key, focus = if (s.focus == key) null else s.focus))
+    }
+
+    /** "Do this next" from the plan list. */
+    fun focusStep(key: String) {
+        val c = chart ?: return
+        val s = c.planSettings
+        updatePlan(s.copy(focus = key, skipped = s.skipped - key))
+    }
+
+    /** Works out the plan again from what's done now. Runs off the main thread; big charts take a moment. */
+    suspend fun refreshPlan(c: ChartSession) {
+        val settings = c.planSettings
+        val colour = c.highlight
+        val last = c.tracker.recentCells.lastOrNull() ?: -1
+        val pattern = c.project.pattern
+        val done = c.tracker.doneWords()
+        val steps = withContext(Dispatchers.Default) {
+            val set = io.github.nitrean.stitchyaid.core.progress.CellSet(done)
+            StitchPlanner.plan(pattern, { it in set }, settings, last, colour)
+        }
+        c.plan = steps
     }
 
     fun setRotation(degrees: Float) {
@@ -456,7 +518,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = chart ?: return
         if (!dirty) return
         dirty = false
-        val updated = c.tracker.writeTo(c.project.copy(view = c.view), System.currentTimeMillis())
+        val updated = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), System.currentTimeMillis())
         c.project = updated
         projects = projects.map { if (it.id == updated.id) updated else it }
         viewModelScope.launch(NonCancellable) { repo.save(updated) }
