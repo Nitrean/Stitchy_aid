@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,7 +33,7 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
  * Add new: one button for any pattern file (Needlework works out what kind it is,
- * so nobody needs to know about file types), one for pictures, and ready-made demos.
+ * so nobody needs to know about file types), the pattern scanner, and ready-made demos.
  */
 @Composable
 fun AddScreen(vm: AppViewModel) {
@@ -58,10 +58,10 @@ fun AddScreen(vm: AppViewModel) {
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 BigButton(
-                    text = "Make a pattern from a photo",
-                    subtitle = "Pick a photo or drawing, then adjust how it looks",
-                    icon = Icons.Filled.AddPhotoAlternate,
-                    onClick = { picker.launch(arrayOf("image/*")) },
+                    text = "Scan a paper or PDF pattern",
+                    subtitle = "Use the camera, a picture or a PDF of a pattern you already have",
+                    icon = Icons.Filled.DocumentScanner,
+                    onClick = vm::openScanner,
                 )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {

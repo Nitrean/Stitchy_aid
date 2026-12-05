@@ -28,7 +28,7 @@ import io.github.nitrean.stitchyaid.ui.home.FinishedScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
 import io.github.nitrean.stitchyaid.ui.add.AddScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
-import io.github.nitrean.stitchyaid.ui.picture.PictureEditorScreen
+import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
 
 @Composable
 fun StitchyRoot(vm: AppViewModel) {
@@ -42,9 +42,9 @@ fun StitchyRoot(vm: AppViewModel) {
             Screen.Finished -> FinishedScreen(vm)
             Screen.AddNew -> AddScreen(vm)
             is Screen.Library -> LibraryScreen(vm, screen.projectId)
-            Screen.Picture -> {
-                val session = vm.picture
-                if (session != null) PictureEditorScreen(vm, session) else HomeScreen(vm)
+            Screen.Scan -> {
+                val session = vm.scan
+                if (session != null) ScanScreen(vm, session) else HomeScreen(vm)
             }
             is Screen.Chart -> {
                 val session = vm.chart
