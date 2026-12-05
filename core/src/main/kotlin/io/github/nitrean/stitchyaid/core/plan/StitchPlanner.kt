@@ -44,6 +44,8 @@ data class PlanSettings(
      * (inclusive), or null for the whole pattern. The plan only covers stitches inside it.
      */
     val area: List<Int>? = null,
+    /** Set once the stitcher has chosen how to work and where to start. */
+    val confirmed: Boolean = false,
 ) {
     /** True when [area] holds a usable rectangle. */
     val hasArea: Boolean get() = area != null && area.size == 4 && area[2] >= area[0] && area[3] >= area[1]

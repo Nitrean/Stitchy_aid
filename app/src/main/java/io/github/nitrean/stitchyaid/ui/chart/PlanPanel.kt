@@ -51,13 +51,20 @@ fun PlanCard(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, o
     val step = session.plan.firstOrNull()
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (session.pickingStart) {
-                Text("Tap the square you want to start from", style = MaterialTheme.typography.titleMedium)
-                PlanButton("Cancel", null, Modifier.fillMaxWidth()) { session.pickingStart = false }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (session.pickingStart || session.selectingArea) {
+                Text(
+                    when {
+                        session.pickingStart -> "Tap the square you want to start from"
+                        session.areaCorner < 0 -> "Tap one corner of your working area"
+                        else -> "Now tap the opposite corner"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                PlanButton("Cancel", null, Modifier.fillMaxWidth()) { vm.cancelChartTool() }
                 return@Column
             }
             if (step == null) {
@@ -135,7 +142,10 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                 item(key = "s-${st.name}") {
                     FilterChip(
                         selected = s.strategy == st,
-                        onClick = { vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList())) },
+                        onClick = {
+                            vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
+                            vm.settings.setDefaultStrategy(st)
+                        },
                         label = {
                             Column(Modifier.padding(vertical = 6.dp)) {
                                 Text(st.label, style = MaterialTheme.typography.titleSmall)
@@ -158,12 +168,32 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                                         session.pickingStart = true
                                         onDismiss()
                                     } else {
-                                        vm.updatePlan(s.copy(start = sp, focus = null))
+                                        vm.updatePlan(s.copy(start = sp, focus = null, confirmed = true))
                                     }
                                 },
                                 label = { Text(sp.label, style = MaterialTheme.typography.titleSmall) },
                                 modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                             )
+                        }
+                    }
+                }
+            }
+            item { Text("Working area", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+            item {
+                Text(
+                    if (s.hasArea) "The plan only covers the area you marked. Everything else is veiled on the chart."
+                    else "Mark a part of the pattern to work on, and the plan stays inside it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { onDismiss(); vm.startAreaSelection() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                        Text(if (s.hasArea) "Mark a new area" else "Mark an area", maxLines = 1)
+                    }
+                    if (s.hasArea) {
+                        FilledTonalButton(onClick = vm::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                            Text("Whole pattern", maxLines = 1)
                         }
                     }
                 }

@@ -2,6 +2,7 @@ package io.github.nitrean.stitchyaid.ui.library
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,7 +48,7 @@ import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
- * The thread list: every colour the patterns use, for one pattern or all of them,
+ * The thread reminder: every colour the patterns use, for one pattern or all of them,
  * with a tick box to mark the colours you still need. Colour codes only.
  */
 @Composable
@@ -65,7 +66,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     val tickedHere = lines.filter { it.key in needed }
     val clipboard = LocalClipboardManager.current
 
-    AppScaffold(title = if (selected != null) "Threads: ${selected.pattern.title}" else "Threads", onBack = vm::back, onHome = vm::home) {
+    AppScaffold(title = "Thread reminder", onBack = vm::back, onHome = null) {
         LazyColumn(
             contentPadding = PaddingValues(Sizes.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -79,12 +80,17 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${lines.size} colours. Tick a colour when you need it, untick it when you have it. ${tickedHere.size} needed.",
+                        "Tick the colours you still need, so you remember them next time you're at the shop. Untick a colour once you have it.",
                         style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "${tickedHere.size} of ${lines.size} colours still needed",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigChip("All colours", !onlyTicked) { onlyTicked = false }
-                        BigChip("Only ticked", onlyTicked) { onlyTicked = true }
+                        BigChip("Still needed", onlyTicked) { onlyTicked = true }
                         LabelButton("Copy ticked colours", Icons.Filled.ContentCopy, {
                             clipboard.setText(AnnotatedString(tickedList(tickedHere)))
                             vm.notice = Notice("Copied", "The ticked colour codes are copied. Paste them into a note or a message.")
@@ -97,7 +103,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                     Text(
                         when {
                             projects.isEmpty() -> "Add a pattern and its colours will show here."
-                            onlyTicked -> "No colours are ticked."
+                            onlyTicked -> "Nothing ticked: you have every colour you need."
                             else -> "No colours to show."
                         },
                         style = MaterialTheme.typography.bodyLarge,
@@ -112,7 +118,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
 }
 
 private fun tickedList(lines: List<LibraryLine>): String = buildString {
-    appendLine("Colours still needed:")
+    appendLine("Threads I still need:")
     for (l in lines) appendLine("${l.thread.label} ${l.thread.name}")
 }
 
@@ -129,12 +135,14 @@ private fun BigChip(text: String, selected: Boolean, onClick: () -> Unit) {
 /** One colour: swatch, code and name, and a big tick box. The whole row can be tapped. */
 @Composable
 private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean, onToggle: () -> Unit) {
-    val border = if (ticked) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    val border = if (ticked) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 80.dp)
-            .border(border, RoundedCornerShape(12.dp))
+            .background(if (ticked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, shape)
+            .border(border, shape)
             .toggleable(value = ticked, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -148,7 +156,7 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
                 Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(if (ticked) "Need it" else "Have it", style = MaterialTheme.typography.labelLarge, color = if (ticked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (ticked) Text("Need it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         // The row handles the tap, so the box itself only shows the state.
         Checkbox(checked = ticked, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp, end = 8.dp).scale(1.5f))
     }
