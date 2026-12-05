@@ -23,6 +23,8 @@ data class Project(
     val sourceFileName: String = "",
     /** How the stitcher wants to work through the pattern (the stitching plan). */
     val plan: io.github.nitrean.stitchyaid.core.plan.PlanSettings = io.github.nitrean.stitchyaid.core.plan.PlanSettings(),
+    /** Stitches done by the end of each day something was stitched, oldest first: for progress over the weeks. */
+    val history: List<DayProgress> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -38,3 +40,7 @@ data class ViewState(
     /** Turn of the chart on screen in degrees, clockwise. */
     val rotation: Float = 0f,
 )
+
+/** How many stitches were done in total by the end of [day] (days since 1 January 1970, local time). */
+@Serializable
+data class DayProgress(val day: Long, val done: Int)

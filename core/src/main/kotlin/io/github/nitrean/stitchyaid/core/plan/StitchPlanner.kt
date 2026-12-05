@@ -39,7 +39,17 @@ data class PlanSettings(
     val skipped: List<String> = emptyList(),
     /** The step the stitcher is working on now, by key: it stays first while it has stitches left. */
     val focus: String? = null,
-)
+    /**
+     * The working area the stitcher marked on the chart, as left, top, right, bottom squares
+     * (inclusive), or null for the whole pattern. The plan only covers stitches inside it.
+     */
+    val area: List<Int>? = null,
+) {
+    /** True when [area] holds a usable rectangle. */
+    val hasArea: Boolean get() = area != null && area.size == 4 && area[2] >= area[0] && area[3] >= area[1]
+
+    fun inArea(x: Int, y: Int): Boolean = !hasArea || (x in area!![0]..area[2] && y in area[1]..area[3])
+}
 
 /**
  * One step of the plan: a colour, a patch, a row, a column or a block.
@@ -74,9 +84,10 @@ object StitchPlanner {
      * @param colour the colour the stitcher picked to work with, or -1. Its step comes first,
      *   and within rows, columns and blocks its stitches come first.
      */
-    fun plan(pattern: Pattern, isDone: (Int) -> Boolean, settings: PlanSettings, lastCell: Int = -1, colour: Int = -1): List<PlanStep> {
+    fun plan(fullPattern: Pattern, isDone: (Int) -> Boolean, settings: PlanSettings, lastCell: Int = -1, colour: Int = -1): List<PlanStep> {
+        val pattern = masked(fullPattern, settings)
         val start = startOf(pattern, settings)
-        val (sx, sy) = if (lastCell in pattern.cells.indices) lastCell % pattern.width to lastCell / pattern.width else start
+        val (sx, sy) = if (lastCell in pattern.cells.indices && pattern.cells[lastCell] >= 0) lastCell % pattern.width to lastCell / pattern.width else start
         val raw = when (settings.strategy) {
             PlanStrategy.BY_COLOUR -> byColour(pattern, isDone, sx, sy)
             PlanStrategy.BY_AREA -> byArea(pattern, isDone, sx, sy, colour)
@@ -96,7 +107,8 @@ object StitchPlanner {
     }
 
     /** The key of the step that holds [cell] under these settings (for following the stitcher). */
-    fun keyFor(pattern: Pattern, cell: Int, settings: PlanSettings, isDone: (Int) -> Boolean): String? {
+    fun keyFor(fullPattern: Pattern, cell: Int, settings: PlanSettings, isDone: (Int) -> Boolean): String? {
+        val pattern = masked(fullPattern, settings)
         val x = cell % pattern.width; val y = cell / pattern.width
         val c = pattern.cells.getOrElse(cell) { -1 }
         if (c < 0) return null
@@ -109,13 +121,28 @@ object StitchPlanner {
         }
     }
 
-    fun startOf(p: Pattern, s: PlanSettings): Pair<Int, Int> = when (s.start) {
-        StartPoint.CENTRE -> p.width / 2 to p.height / 2
-        StartPoint.TOP_LEFT -> 0 to 0
-        StartPoint.TOP_RIGHT -> p.width - 1 to 0
-        StartPoint.BOTTOM_LEFT -> 0 to p.height - 1
-        StartPoint.BOTTOM_RIGHT -> p.width - 1 to p.height - 1
-        StartPoint.CHOSEN -> if (p.inBounds(s.startX, s.startY)) s.startX to s.startY else p.width / 2 to p.height / 2
+    /** The pattern with everything outside the working area left out. */
+    fun masked(p: Pattern, s: PlanSettings): Pattern {
+        if (!s.hasArea) return p
+        val cells = IntArray(p.cells.size) { i -> if (s.inArea(i % p.width, i / p.width)) p.cells[i] else Pattern.EMPTY }
+        return p.copy(cells = cells)
+    }
+
+    /** Where the plan starts: a corner or the centre of the working area (or the whole pattern), or the tapped square. */
+    fun startOf(p: Pattern, s: PlanSettings): Pair<Int, Int> {
+        val a = s.area
+        val l = if (s.hasArea) a!![0].coerceIn(0, p.width - 1) else 0
+        val t = if (s.hasArea) a!![1].coerceIn(0, p.height - 1) else 0
+        val r = if (s.hasArea) a!![2].coerceIn(0, p.width - 1) else p.width - 1
+        val b = if (s.hasArea) a!![3].coerceIn(0, p.height - 1) else p.height - 1
+        return when (s.start) {
+            StartPoint.CENTRE -> (l + r + 1) / 2 to (t + b + 1) / 2
+            StartPoint.TOP_LEFT -> l to t
+            StartPoint.TOP_RIGHT -> r to t
+            StartPoint.BOTTOM_LEFT -> l to b
+            StartPoint.BOTTOM_RIGHT -> r to b
+            StartPoint.CHOSEN -> if (p.inBounds(s.startX, s.startY)) s.startX to s.startY else (l + r + 1) / 2 to (t + b + 1) / 2
+        }
     }
 
     private fun dist(x: Int, y: Int, sx: Int, sy: Int) = hypot((x - sx).toDouble(), (y - sy).toDouble())
@@ -202,8 +229,12 @@ object StitchPlanner {
     private fun byLine(p: Pattern, isDone: (Int) -> Boolean, from: Int, rows: Boolean, s: PlanSettings): List<PlanStep> {
         val count = if (rows) p.height else p.width
         // From an edge, go straight across; from the middle or a tapped square, work outwards both ways.
-        val order = if (from == 0 || from == count - 1) {
-            if (from == 0) (0 until count).toList() else (count - 1 downTo 0).toList()
+        // From a corner (of the pattern or of the working area), go straight across from that edge.
+        val edge = s.start != StartPoint.CENTRE && s.start != StartPoint.CHOSEN
+        val towardsEnd = if (rows) s.start == StartPoint.TOP_LEFT || s.start == StartPoint.TOP_RIGHT else s.start == StartPoint.TOP_LEFT || s.start == StartPoint.BOTTOM_LEFT
+        val order = if (from == 0 || from == count - 1 || edge) {
+            if (edge) (if (towardsEnd) (from until count) + (from - 1 downTo 0) else (from downTo 0) + (from + 1 until count)).toList()
+            else if (from == 0) (0 until count).toList() else (count - 1 downTo 0).toList()
         } else {
             val o = ArrayList<Int>(); o += from
             var d = 1
@@ -229,9 +260,11 @@ object StitchPlanner {
         val corner = s.start in setOf(StartPoint.TOP_LEFT, StartPoint.TOP_RIGHT, StartPoint.BOTTOM_LEFT, StartPoint.BOTTOM_RIGHT)
         val ordered = if (corner) {
             // From a corner, snake along the block rows so the next block is always next door.
-            val rowsOrder = if (sy == 0) (0 until bh) else (bh - 1 downTo 0)
+            val fromTop = s.start == StartPoint.TOP_LEFT || s.start == StartPoint.TOP_RIGHT
+            val fromLeft = s.start == StartPoint.TOP_LEFT || s.start == StartPoint.BOTTOM_LEFT
+            val rowsOrder = if (fromTop) (0 until bh) else (bh - 1 downTo 0)
             rowsOrder.flatMapIndexed { idx, by ->
-                val leftToRight = (sx == 0) == (idx % 2 == 0)
+                val leftToRight = fromLeft == (idx % 2 == 0)
                 (if (leftToRight) (0 until bw) else (bw - 1 downTo 0)).map { it to by }
             }
         } else {

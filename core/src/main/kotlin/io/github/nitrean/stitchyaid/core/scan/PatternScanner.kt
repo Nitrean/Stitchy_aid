@@ -2,7 +2,9 @@ package io.github.nitrean.stitchyaid.core.scan
 
 import io.github.nitrean.stitchyaid.core.color.ColorMath
 import io.github.nitrean.stitchyaid.core.image.RgbImage
+import io.github.nitrean.stitchyaid.core.model.Backstitch
 import io.github.nitrean.stitchyaid.core.model.PaletteEntry
+import io.github.nitrean.stitchyaid.core.model.PartialStitch
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.model.Symbols
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
@@ -34,9 +36,14 @@ data class ScanSettings(
     val style: ChartStyle? = null,
     /** Only use threads from the PDF's colour key, when one was found. */
     val keyOnly: Boolean = true,
+    /** Look for half, quarter and back stitches as well as full stitches. */
+    val findShapes: Boolean = true,
 )
 
-class ScanResult(val pattern: Pattern, val style: ChartStyle, val usedKey: Boolean)
+class ScanResult(val pattern: Pattern, val style: ChartStyle, val usedKey: Boolean) {
+    val halfAndQuarter: Int get() = pattern.partials.size
+    val backstitches: Int get() = pattern.backstitches.size
+}
 
 /** Turns a straightened, colour-fixed chart picture into a stitchable pattern. */
 object PatternScanner {
@@ -105,18 +112,36 @@ object PatternScanner {
         val useKey = s.keyOnly && key.isNotEmpty()
         val allowed: List<Int>? = if (useKey) key.mapNotNull { k -> catalog.threads.indexOfFirst { it.code == k.code }.takeIf { it >= 0 } } else null
 
+        // Half, quarter and three-quarter stitches, and backstitch lines across empty squares.
+        val shapes: Array<StitchShapes.CellShape?> = if (s.findShapes) {
+            val paper = StitchShapes.paperLuma(img)
+            val found = Array(cells.size) { i -> StitchShapes.cell(img, i % across, i / across, across, down, s.cellInset, paper, style == ChartStyle.SYMBOLS) }
+            // When a large share of squares read as part stitches, the chart was misread: keep none.
+            if (found.count { it != null } > cells.size * 0.3) arrayOfNulls(cells.size) else found
+        } else arrayOfNulls(cells.size)
+        val isShape = BooleanArray(cells.size) { shapes[it] != null }
+
         val groupOf = IntArray(cells.size) { -1 }
-        val threads: List<ThreadColor>
+        val threads: MutableList<ThreadColor>
+        val paletteOf: LinkedHashMap<Int, Int>
+        val partThread: (Int, StitchShapes.Part) -> Int
         when (style) {
             ChartStyle.COLOUR -> {
-                val stitched = cells.indices.filter { i -> val c = cells[i]; !(c.luma > 212 && c.chroma < 22 && c.ink < 0.06f) }
+                val stitched = cells.indices.filter { i -> val c = cells[i]; !isShape[i] && !(c.luma > 212 && c.chroma < 22 && c.ink < 0.06f) }
                 val labs = cells.map { lab(it.rgb) }
-                val groups = cluster(stitched, { labs[it] }, 4f + s.merge * 22f, minCount = max(2, stitched.size / 2000))
+                val threshold = 4f + s.merge * 22f
+                val groups = cluster(stitched, { labs[it] }, threshold, minCount = max(2, stitched.size / 2000))
                 val groupThread = groups.means.map { m -> catalog.nearestIndex(ColorMath.labToRgb(m[0].toDouble(), m[1].toDouble(), m[2].toDouble()), allowed) }
-                threads = remap(groups, groupThread, groupOf, catalog)
+                val (t, m) = remap(groups, groupThread, groupOf, catalog)
+                threads = t; paletteOf = m
+                partThread = { _, part ->
+                    val l = lab(part.rgb)
+                    val g = groups.means.indices.minByOrNull { dist(l, groups.means[it]) }
+                    if (g != null && dist(l, groups.means[g]) < threshold * 1.6f) groupThread[g] else catalog.nearestIndex(part.rgb, allowed)
+                }
             }
             ChartStyle.SYMBOLS -> {
-                val stitched = cells.indices.filter { cells[it].ink >= 0.04f }
+                val stitched = cells.indices.filter { !isShape[it] && cells[it].ink >= 0.04f }
                 val groups = cluster(stitched, { cells[it].sig }, 0.12f + s.merge * 0.5f, minCount = max(2, stitched.size / 1500))
                 // There's no way to read which symbol is which thread, so each symbol gets its own clear colour.
                 val order = groups.counts.indices.sortedByDescending { groups.counts[it] }
@@ -126,9 +151,28 @@ object PatternScanner {
                     val code = pool.getOrNull(rank) ?: DISTINCT[rank % DISTINCT.size]
                     groupThread[g] = catalog.threads.indexOfFirst { it.code == code }.coerceAtLeast(0)
                 }
-                threads = remap(groups, groupThread.toList(), groupOf, catalog)
+                val (t, m) = remap(groups, groupThread.toList(), groupOf, catalog)
+                threads = t; paletteOf = m
+                partThread = { cell, _ ->
+                    val sig = cells[cell].sig
+                    val g = groups.means.indices.minByOrNull { dist(sig, groups.means[it]) }
+                    if (g != null) groupThread[g] else catalog.threads.indexOfFirst { it.code == DISTINCT[0] }.coerceAtLeast(0)
+                }
             }
         }
+        fun paletteIndex(threadIndex: Int): Int = paletteOf.getOrPut(threadIndex) { threads += catalog.threads[threadIndex]; threads.size - 1 }
+
+        val partials = ArrayList<PartialStitch>()
+        val lines = ArrayList<StitchShapes.Line>()
+        for (i in cells.indices) {
+            val shape = shapes[i] ?: continue
+            for (part in shape.parts) partials += PartialStitch(i % across, i / across, part.kind, paletteIndex(partThread(i, part)))
+            shape.diagonal?.let { lines += it }
+        }
+        if (s.findShapes) lines += StitchShapes.gridLines(img, across, down)
+        val pieces = lines.map { l -> Backstitch(l.x1, l.y1, l.x2, l.y2, paletteIndex(catalog.nearestIndex(l.rgb, allowed))) }
+        val backstitches = StitchShapes.join(pieces, { it.x1 }, { it.y1 }, { it.x2 }, { it.y2 }, { it.color }) { x1, y1, x2, y2, c -> Backstitch(x1, y1, x2, y2, c) }
+
         val symbols = Symbols.pick(threads.size)
         val pattern = Pattern(
             title = title,
@@ -136,20 +180,22 @@ object PatternScanner {
             height = down,
             palette = threads.mapIndexed { i, t -> PaletteEntry(t, symbols[i]) },
             cells = groupOf,
+            partials = partials,
+            backstitches = backstitches,
             notes = if (style == ChartStyle.SYMBOLS) "Scanned from a black and white chart: each colour stands for one of the chart's symbols. Check them against the key." else "",
         )
         return ScanResult(pattern, style, useKey)
     }
 
     /** Turns cluster numbers into thread numbers, joining clusters that ended up on the same thread. */
-    private fun remap(groups: Groups, groupThread: List<Int>, out: IntArray, catalog: ThreadCatalog): List<ThreadColor> {
+    private fun remap(groups: Groups, groupThread: List<Int>, out: IntArray, catalog: ThreadCatalog): Pair<MutableList<ThreadColor>, LinkedHashMap<Int, Int>> {
         val used = LinkedHashMap<Int, Int>()
         val counts = HashMap<Int, Int>()
         for (g in groups.counts.indices) counts[groupThread[g]] = (counts[groupThread[g]] ?: 0) + groups.counts[g]
         // Most-used thread first, so the colour list reads sensibly.
         for (t in counts.keys.sortedByDescending { counts[it] }) used[t] = used.size
         for ((cell, g) in groups.assignment) out[cell] = used.getValue(groupThread[g])
-        return used.keys.map { catalog.threads[it] }
+        return used.keys.map { catalog.threads[it] }.toMutableList() to used
     }
 
     private class Groups(val means: List<FloatArray>, val counts: IntArray, val assignment: List<Pair<Int, Int>>)
