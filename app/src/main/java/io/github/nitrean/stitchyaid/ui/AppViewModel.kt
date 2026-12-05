@@ -12,11 +12,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nitrean.stitchyaid.StitchyApp
+import io.github.nitrean.stitchyaid.core.io.FileKind
 import io.github.nitrean.stitchyaid.core.io.ImportResult
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
+import io.github.nitrean.stitchyaid.data.ImageLoader
+import io.github.nitrean.stitchyaid.data.ThreadInventory
+import io.github.nitrean.stitchyaid.ui.picture.PictureSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -27,9 +31,18 @@ import kotlinx.coroutines.withContext
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
     data object Home : Screen
+    /** Import a file or start a new pattern. */
+    data object ImportNew : Screen
+    /** The stitching view (called the Stitcher in the app). */
     data class Chart(val projectId: String) : Screen
+    /** Thread library: all projects, or one when [projectId] is set. */
+    data class Library(val projectId: String? = null) : Screen
+    data object Picture : Screen
     data object Bin : Screen
 }
+
+/** How a tap on the chart marks stitches. */
+enum class MarkMode(val label: String) { ONE("One stitch"), AREA("Whole patch") }
 
 /** A short message shown in a big, clear box that stays until the person taps OK. */
 data class Notice(val title: String, val text: String)
@@ -54,6 +67,17 @@ class ChartSession(project: Project) {
     var showWelcome by mutableStateOf(project.lastColor >= 0 && project.recentCells.isNotEmpty())
 
     var view: ViewState = project.view
+
+    /** Rotation of the chart on screen, in degrees. */
+    var rotation by mutableStateOf(project.view.rotation)
+
+    var markMode by mutableStateOf(MarkMode.ONE)
+
+    /** Hide colours that are finished from the colour list. */
+    var hideFinished by mutableStateOf(false)
+
+    /** Stitches already done when the chart was opened, to show "this session". */
+    val startDone: Int = tracker.doneStitches
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -71,6 +95,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var notice by mutableStateOf<Notice?>(null)
     var chart by mutableStateOf<ChartSession?>(null)
+        private set
+
+    var picture by mutableStateOf<PictureSession?>(null)
+        private set
+
+    private val inventory = ThreadInventory(app)
+
+    /** Skeins already owned, by thread key (see ThreadUsage.key). */
+    var owned by mutableStateOf<Map<String, Int>>(inventory.load())
         private set
 
     /** The last project moved to the Bin, so the person can undo it right away. */
@@ -92,6 +125,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val last = prefs.getString(KEY_SCREEN, null)
             when {
                 last == "bin" -> navigate(Screen.Bin)
+                last == "library" -> navigate(Screen.Library())
                 last != null && last.startsWith("chart:") -> {
                     val id = last.removePrefix("chart:")
                     if (projects.any { it.id == id && it.deletedAt == null }) openChart(id)
@@ -124,18 +158,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openBin() = navigate(Screen.Bin)
+    fun openImport() = navigate(Screen.ImportNew)
+    fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
 
     private fun leaving(screen: Screen) {
         if (screen is Screen.Chart) {
             saveNow()
             chart = null
         }
+        if (screen is Screen.Picture) {
+            picture?.dispose()
+            picture = null
+        }
     }
 
     private fun rememberScreen(screen: Screen) {
         val value = when (screen) {
-            Screen.Home -> "home"
+            Screen.Home, Screen.ImportNew, Screen.Picture -> "home"
             Screen.Bin -> "bin"
+            is Screen.Library -> "library"
             is Screen.Chart -> "chart:${screen.projectId}"
         }
         prefs.edit().putString(KEY_SCREEN, value).apply()
@@ -175,8 +216,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     is ImportResult.Success -> {
                         repo.save(result.project)
                         projects = projects + result.project
+                        if (current is Screen.ImportNew) back()
                         openChart(result.project.id)
                     }
+                    is ImportResult.OpenInPictureEditor -> openPicture(bytes, name, result.kind)
                     is ImportResult.NotYetSupported -> notice = Notice("Not ready yet", result.message)
                     is ImportResult.Failed -> notice = Notice("Couldn't open the pattern", result.message)
                 }
@@ -186,6 +229,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 busyText = null
             }
         }
+    }
+
+    // ---- Picture to pattern -------------------------------------------------
+
+    private suspend fun openPicture(bytes: ByteArray, name: String?, kind: FileKind) {
+        val session = PictureSession(PatternImporter.titleFrom(name), viewModelScope)
+        if (kind == FileKind.PDF) {
+            busyText = "Opening the PDF…"
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pages = ImageLoader.PdfPages(getApplication<Application>(), bytes)
+                    val thumbs = (0 until minOf(pages.count, MAX_PDF_PAGES)).map { pages.render(it, 360) }
+                    withContext(Dispatchers.Main) { session.setPdf(pages, thumbs) }
+                }.isSuccess
+            }
+            if (!ok) {
+                notice = Notice("Couldn't open the PDF", "This PDF could not be opened. It may be protected with a password, or damaged.")
+                return
+            }
+        } else {
+            busyText = "Opening the picture…"
+            val img = withContext(Dispatchers.Default) { runCatching { ImageLoader.decodePicture(bytes) }.getOrNull() }
+            if (img == null) {
+                notice = Notice("Couldn't open the picture", "This picture could not be read. Try a JPG or PNG picture.")
+                return
+            }
+            session.setPicture(img)
+        }
+        picture?.dispose()
+        picture = session
+        if (current is Screen.ImportNew) back()
+        navigate(Screen.Picture)
+    }
+
+    /** The person picked a page of the PDF to turn into a pattern. */
+    fun pickPdfPage(index: Int) {
+        val session = picture ?: return
+        val pdf = session.pdf ?: return
+        viewModelScope.launch {
+            busyText = "Opening the page…"
+            try {
+                val img = withContext(Dispatchers.IO) { runCatching { pdf.renderForEditor(index) }.getOrNull() }
+                if (img == null) {
+                    notice = Notice("Couldn't open the page", "This page could not be shown. Try another page.")
+                } else {
+                    session.closePdf()
+                    session.setPicture(img)
+                }
+            } finally {
+                busyText = null
+            }
+        }
+    }
+
+    /** Saves the pattern made from the picture as a new project and opens it in the Stitcher. */
+    fun createFromPicture() {
+        val session = picture ?: return
+        val generated = session.result ?: return
+        viewModelScope.launch {
+            val project = PatternImporter.newProject(generated.pattern, System.currentTimeMillis(), session.title)
+            repo.save(project)
+            projects = projects + project
+            back() // leave the editor
+            openChart(project.id)
+        }
+    }
+
+    // ---- Thread library ---------------------------------------------------
+
+    fun setOwned(key: String, count: Int) {
+        owned = (owned + (key to count.coerceIn(0, 999))).filterValues { it > 0 }
+        inventory.save(owned)
     }
 
     // ---- Bin --------------------------------------------------------------
@@ -219,7 +334,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleCell(cell: Int) {
         val c = chart ?: return
-        if (c.tracker.toggle(cell)) changed(c)
+        val color = c.project.pattern.cells.getOrElse(cell) { -1 }
+        // While one colour is picked, only that colour can be marked, so a slip of the finger can't mark another.
+        if (c.highlight >= 0 && color != c.highlight) return
+        val changedAny = when (c.markMode) {
+            MarkMode.ONE -> c.tracker.toggle(cell)
+            MarkMode.AREA -> c.tracker.mark(c.tracker.sameColorArea(cell), !c.tracker.isDone(cell))
+        }
+        if (changedAny) changed(c)
+    }
+
+    fun setRotation(degrees: Float) {
+        val c = chart ?: return
+        c.rotation = ((degrees % 360f) + 360f) % 360f
+        c.view = c.view.copy(rotation = c.rotation)
+        dirty = true
+        scheduleSave()
     }
 
     fun undo() {
@@ -229,7 +359,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateView(view: ViewState) {
         val c = chart ?: return
-        c.view = view
+        c.view = view.copy(rotation = c.rotation)
         dirty = true
         scheduleSave()
     }
@@ -262,6 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         saveNow()
+        picture?.dispose()
         super.onCleared()
     }
 
@@ -269,5 +400,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_SCREEN = "screen"
         private const val SAVE_DELAY_MS = 800L
         private const val MAX_FILE_BYTES = 60 * 1024 * 1024
+        private const val MAX_PDF_PAGES = 60
     }
 }

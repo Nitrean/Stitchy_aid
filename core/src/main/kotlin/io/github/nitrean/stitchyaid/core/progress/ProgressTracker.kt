@@ -66,6 +66,30 @@ class ProgressTracker(val pattern: Pattern, doneCells: LongArray = LongArray(0),
         return true
     }
 
+    /**
+     * All cells joined to [cell] (side by side) that have the same colour and the
+     * same done/not done state, for marking a whole patch at once.
+     */
+    fun sameColorArea(cell: Int, limit: Int = 5000): IntArray {
+        val color = pattern.cells.getOrElse(cell) { Pattern.EMPTY }
+        if (color < 0) return IntArray(0)
+        val state = isDone(cell)
+        val w = pattern.width
+        val h = pattern.height
+        val seen = HashSet<Int>()
+        val stack = ArrayDeque<Int>()
+        stack.addLast(cell); seen += cell
+        while (stack.isNotEmpty() && seen.size < limit) {
+            val i = stack.removeLast()
+            val x = i % w; val y = i / w
+            for (j in intArrayOf(if (x > 0) i - 1 else -1, if (x < w - 1) i + 1 else -1, if (y > 0) i - w else -1, if (y < h - 1) i + w else -1)) {
+                if (j < 0 || j in seen) continue
+                if (pattern.cells[j] == color && isDone(j) == state) { seen += j; stack.addLast(j) }
+            }
+        }
+        return seen.toIntArray()
+    }
+
     fun undo(): Boolean {
         val step = undoStack.removeLastOrNull() ?: return false
         apply(step, forward = false)

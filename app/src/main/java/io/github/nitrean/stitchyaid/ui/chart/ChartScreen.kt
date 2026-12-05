@@ -25,6 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
@@ -42,6 +46,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -68,11 +73,14 @@ import androidx.compose.ui.unit.sp
 import io.github.nitrean.stitchyaid.core.color.ColorMath
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
+import io.github.nitrean.stitchyaid.core.threads.SkeinCalculator
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.ChartSession
+import io.github.nitrean.stitchyaid.ui.MarkMode
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 
 @Composable
 fun ChartScreen(vm: AppViewModel, session: ChartSession) {
@@ -92,7 +100,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         vm.updateView(ViewState(c.x, c.y, viewport.cellDp))
     }
 
-    AppScaffold(title = "${pattern.title}: Chart", onBack = vm::back, onHome = vm::home) {
+    AppScaffold(title = "${pattern.title}: Stitcher", onBack = vm::back, onHome = vm::home) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
             val panelWidth = if (maxWidth >= 840.dp) 380.dp else 320.dp
@@ -117,7 +125,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 @Composable
 private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
     Box(modifier.background(Color(0xFFD9D4C7))) {
-        ChartCanvas(session, viewport, onTapCell = vm::toggleCell, onViewChanged = onViewChanged, modifier = Modifier.fillMaxSize())
+        ChartCanvas(session, viewport, onTapCell = vm::toggleCell, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize())
         if (session.showWelcome) WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         if (session.highlight >= 0) {
             val entry = session.project.pattern.palette[session.highlight]
@@ -128,7 +136,7 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                 shadowElevation = 4.dp,
             ) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Showing only ${entry.thread.label}", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
+                    Text("Stitching ${entry.thread.label} only", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(12.dp))
                     LabelButton("Show all", null, { session.highlight = -1 }, outlined = true)
                 }
@@ -161,18 +169,24 @@ private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
 
 @Composable
 private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ProgressSummary(session)
-        UndoButton(vm, session, Modifier.fillMaxWidth())
+        CurrentColour(session)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Zoom out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
-            ControlButton("Zoom in", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
+            UndoButton(vm, session, Modifier.weight(1f))
+            MarkModeButton(session, Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Whole pattern", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
-            LockButton(session, Modifier.weight(1f))
+            ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
+            ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
+            ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
         }
-        Text("Colours", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TurnButton(vm, session, Modifier.weight(1f))
+            LockButton(session, Modifier.weight(1f), short = true)
+            ControlButton("Threads", Icons.Filled.Inventory2, Modifier.weight(1f)) { vm.openLibrary(session.project.id) }
+        }
+        ColourListHeader(session)
         ColourList(session, Modifier.weight(1f))
     }
 }
@@ -185,12 +199,14 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
         ProgressSummary(session, compact = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1f))
+            MarkModeButton(session, Modifier.weight(1f))
             ControlButton("Colours", Icons.Filled.Palette, Modifier.weight(1f)) { showColours = true }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ControlButton("Out", Icons.Filled.ZoomOut, Modifier.weight(1f)) { viewport.zoomBy(1 / 1.5f); onViewChanged() }
             ControlButton("In", Icons.Filled.ZoomIn, Modifier.weight(1f)) { viewport.zoomBy(1.5f); onViewChanged() }
             ControlButton("All", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged() }
+            TurnButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
         }
     }
@@ -203,7 +219,11 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
                     LabelButton("Close", null, { showColours = false }, outlined = true)
                 }
                 Spacer(Modifier.height(12.dp))
+                CurrentColour(session)
+                ColourListHeader(session)
                 ColourList(session, Modifier.heightIn(max = 520.dp)) { showColours = false }
+                Spacer(Modifier.height(12.dp))
+                LabelButton("Threads to buy", Icons.Filled.Inventory2, { showColours = false; vm.openLibrary(session.project.id) }, outlined = true)
             }
         }
     }
@@ -220,6 +240,13 @@ private fun ProgressSummary(session: ChartSession, compact: Boolean = false) {
         Text(
             if (compact) "$percent% done · ${nf.format(t.totalStitches - t.doneStitches)} stitches to go"
             else "${nf.format(t.doneStitches)} of ${nf.format(t.totalStitches)} stitches done ($percent%)",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        val thisSession = t.doneStitches - session.startDone
+        val coloursLeft = t.colorProgress().count { it.total > 0 && !it.isFinished }
+        Text(
+            if (compact) "${if (thisSession > 0) "+$thisSession today · " else ""}$coloursLeft colours to go"
+            else "${nf.format(t.totalStitches - t.doneStitches)} to go · $coloursLeft colours left" + if (thisSession != 0) " · ${if (thisSession > 0) "+" else ""}$thisSession this time" else "",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -281,7 +308,9 @@ private fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = 
 private fun ColourList(session: ChartSession, modifier: Modifier, onPicked: () -> Unit = {}) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     val pattern = session.project.pattern
-    val rows = session.tracker.colorProgress().filter { it.total > 0 }
+    val rows = session.tracker.colorProgress().filter { it.total > 0 && !(session.hideFinished && it.isFinished) }
+        // Colours still to do first, the one being stitched at the top.
+        .sortedWith(compareByDescending<ColorProgress> { it.color == session.highlight }.thenBy { it.isFinished })
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(rows, key = { it.color }) { cp ->
             ColourRow(session, cp, selected = session.highlight == cp.color) {
@@ -314,7 +343,7 @@ private fun ColourRow(session: ChartSession, cp: ColorProgress, selected: Boolea
         Column(Modifier.weight(1f)) {
             Text("${entry.thread.label}  ${entry.thread.name}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(
-                if (cp.isFinished) "Finished!" else "${cp.remaining} of ${cp.total} left",
+                if (cp.isFinished) "Finished!" else "${cp.remaining} of ${cp.total} left · ${skeinsText(session, cp)}",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -333,5 +362,92 @@ fun Swatch(rgb: Int, symbol: String, sizeDp: Int) {
         contentAlignment = Alignment.Center,
     ) {
         Text(symbol, color = if (dark) Color.White else Color.Black, fontSize = (sizeDp * 0.5f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+
+private fun skeinsText(session: ChartSession, cp: ColorProgress): String {
+    val p = session.project.pattern
+    val n = SkeinCalculator.skeins(cp.remaining, p.fabricCount, p.palette[cp.color].strands)
+    return if (n == 1) "about 1 skein" else "about $n skeins"
+}
+
+/** The colour being stitched now: big and clear, with what's left of it. */
+@Composable
+private fun CurrentColour(session: ChartSession) {
+    @Suppress("UNUSED_VARIABLE") val v = session.version
+    val pattern = session.project.pattern
+    val c = session.highlight
+    Surface(
+        color = if (c >= 0) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (c >= 0) {
+                val entry = pattern.palette[c]
+                val cp = session.tracker.colorProgress(c)
+                Swatch(entry.thread.rgb, entry.symbol, 52)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Stitching ${entry.thread.label}", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (cp.isFinished) "${entry.thread.name}: finished!" else "${entry.thread.name}: ${cp.remaining} left",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                LabelButton("All", null, { session.highlight = -1 }, outlined = true)
+            } else {
+                Text(
+                    "Tap a colour below to stitch only that colour. The others fade, and only it can be marked.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColourListHeader(session: ChartSession) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text("Colours", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.clickable(role = Role.Switch) { session.hideFinished = !session.hideFinished }.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Hide finished", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.width(8.dp))
+            Switch(checked = session.hideFinished, onCheckedChange = { session.hideFinished = it })
+        }
+    }
+}
+
+/** Switches between marking one stitch per tap and a whole same-colour patch per tap. */
+@Composable
+private fun MarkModeButton(session: ChartSession, modifier: Modifier) {
+    val area = session.markMode == MarkMode.AREA
+    ControlButton(
+        text = if (area) "Patch" else "One",
+        icon = if (area) Icons.Filled.FormatColorFill else Icons.Filled.TouchApp,
+        modifier = modifier.semantics {
+            contentDescription = if (area) "Each tap marks a whole patch of one colour. Tap to mark one stitch at a time." else "Each tap marks one stitch. Tap to mark whole patches."
+        },
+        highlighted = area,
+    ) { session.markMode = if (area) MarkMode.ONE else MarkMode.AREA }
+}
+
+/** Turns the chart a quarter turn; a long twist with two fingers turns it freely. */
+@Composable
+private fun TurnButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
+    val r = session.rotation
+    val straight = r == 0f
+    ControlButton(
+        text = if (straight) "Turn" else "${r.roundToInt()}°",
+        icon = Icons.Filled.RotateRight,
+        modifier = modifier.semantics { contentDescription = "Turn the chart a quarter turn" },
+        highlighted = !straight,
+    ) {
+        val next = if (r % 90f != 0f) 0f else r + 90f
+        vm.setRotation(if (next >= 360f) 0f else next)
     }
 }

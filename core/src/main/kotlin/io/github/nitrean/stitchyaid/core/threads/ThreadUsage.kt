@@ -1,0 +1,126 @@
+package io.github.nitrean.stitchyaid.core.threads
+
+import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.core.model.ThreadColor
+import io.github.nitrean.stitchyaid.core.progress.CellSet
+import kotlin.math.ceil
+import kotlin.math.hypot
+
+/** How much of one thread a project uses. */
+data class ThreadNeed(
+    val thread: ThreadColor,
+    /** Full stitches in this colour, plus partial stitches counted as half. */
+    val stitches: Int,
+    val stitchesLeft: Int,
+    /** Backstitch length in cells. */
+    val backstitchCells: Double,
+    /** Skeins for the whole pattern. */
+    val skeins: Int,
+    /** Skeins still to be used for what's left to stitch. */
+    val skeinsLeft: Int,
+) {
+    val key: String get() = ThreadUsage.key(thread)
+}
+
+/** One line of the thread library across all projects, with what's owned and what to buy. */
+data class LibraryLine(
+    val thread: ThreadColor,
+    /** Which projects use it, by title. */
+    val projects: List<String>,
+    val skeinsNeeded: Int,
+    val skeinsLeft: Int,
+    val owned: Int,
+) {
+    /** Skeins to buy to finish everything still to stitch. */
+    val toBuy: Int get() = (skeinsLeft - owned).coerceAtLeast(0)
+    val key: String get() = ThreadUsage.key(thread)
+}
+
+/**
+ * Works out how many skeins of each colour a project (or all projects together)
+ * needs, so it's easy to see what to buy. No shops, just colour codes.
+ */
+object ThreadUsage {
+    fun key(t: ThreadColor) = "${t.brand.uppercase()}|${t.code.uppercase()}"
+
+    fun forProject(project: Project): List<ThreadNeed> {
+        val pattern = project.pattern
+        val done = CellSet(project.doneCells)
+        val total = IntArray(pattern.palette.size)
+        val left = IntArray(pattern.palette.size)
+        for (i in pattern.cells.indices) {
+            val c = pattern.cells[i]
+            if (c < 0) continue
+            total[c]++
+            if (i !in done) left[c]++
+        }
+        val partial = IntArray(pattern.palette.size)
+        for (p in pattern.partials) partial[p.color]++
+        val back = DoubleArray(pattern.palette.size)
+        val backLeft = DoubleArray(pattern.palette.size)
+        val doneBack = CellSet(project.doneBackstitches)
+        pattern.backstitches.forEachIndexed { i, b ->
+            val len = hypot((b.x2 - b.x1).toDouble(), (b.y2 - b.y1).toDouble())
+            back[b.color] += len
+            if (i !in doneBack) backLeft[b.color] += len
+        }
+        return pattern.palette.mapIndexedNotNull { i, entry ->
+            val stitches = total[i] + (partial[i] + 1) / 2
+            if (stitches == 0 && back[i] == 0.0) return@mapIndexedNotNull null
+            val stitchesLeft = left[i] + (partial[i] + 1) / 2
+            ThreadNeed(
+                thread = entry.thread,
+                stitches = stitches,
+                stitchesLeft = stitchesLeft,
+                backstitchCells = back[i],
+                skeins = skeins(stitches, back[i], pattern.fabricCount, entry.strands),
+                skeinsLeft = if (stitchesLeft == 0 && backLeft[i] == 0.0) 0 else skeins(stitchesLeft, backLeft[i], pattern.fabricCount, entry.strands),
+            )
+        }.sortedWith(codeOrder { it.thread })
+    }
+
+    /** All projects together. [owned] maps [key] to skeins already in the sewing box. */
+    fun library(projects: List<Project>, owned: Map<String, Int>): List<LibraryLine> {
+        data class Acc(val thread: ThreadColor, val projects: MutableList<String> = mutableListOf(), var needed: Int = 0, var left: Int = 0)
+        val acc = LinkedHashMap<String, Acc>()
+        for (p in projects) for (need in forProject(p)) {
+            val a = acc.getOrPut(need.key) { Acc(need.thread) }
+            a.projects += p.pattern.title
+            a.needed += need.skeins
+            a.left += need.skeinsLeft
+        }
+        // Threads someone owns but no project uses still show, so the sewing box list is complete.
+        for ((key, count) in owned) {
+            if (count > 0 && key !in acc) {
+                val (brand, code) = key.split('|', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                val t = if (brand == "DMC") ThreadCatalog.DMC.find(code) else null
+                acc[key] = Acc(t ?: ThreadColor(brand, code, code, 0x888888))
+            }
+        }
+        return acc.map { (key, a) -> LibraryLine(a.thread, a.projects.distinct(), a.needed, a.left, owned[key] ?: 0) }
+            .sortedWith(codeOrder { it.thread })
+    }
+
+    private fun skeins(stitches: Int, backCells: Double, fabricCount: Int, strands: Int): Int {
+        val cell = 2.54 / fabricCount
+        // Cross stitches use about 4.83 cell lengths per strand; backstitch about 2 per cell of line, 1 strand.
+        val cm = (stitches * SkeinCalculator.THREAD_PER_STITCH * cell * strands + backCells * 2.0 * cell) * 1.25
+        if (cm <= 0.0) return 0
+        return ceil(cm / SkeinCalculator.SKEIN_SINGLE_STRAND_CM).toInt().coerceAtLeast(1)
+    }
+
+    /** DMC numbers in number order (B5200, 150, 310, 3865, Blanc, Ecru...). */
+    private fun <T> codeOrder(thread: (T) -> ThreadColor): Comparator<T> = Comparator { a, b ->
+        val ta = thread(a); val tb = thread(b)
+        val brand = ta.brand.compareTo(tb.brand, ignoreCase = true)
+        if (brand != 0) return@Comparator brand
+        val na = ta.code.filter { it.isDigit() }.toIntOrNull()
+        val nb = tb.code.filter { it.isDigit() }.toIntOrNull()
+        when {
+            na != null && nb != null && na != nb -> na.compareTo(nb)
+            na != null && nb == null -> -1
+            na == null && nb != null -> 1
+            else -> ta.code.compareTo(tb.code, ignoreCase = true)
+        }
+    }
+}

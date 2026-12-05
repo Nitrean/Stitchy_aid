@@ -7,24 +7,73 @@ import java.util.UUID
 /** What happened when a file was imported. Every message is plain language. */
 sealed interface ImportResult {
     data class Success(val project: Project) : ImportResult
+    /** A picture or PDF: it opens in the picture editor, which turns it into a pattern. */
+    data class OpenInPictureEditor(val kind: FileKind) : ImportResult
     data class NotYetSupported(val kind: FileKind) : ImportResult {
-        val message: String get() = "Reading a ${kind.friendlyName} is coming in a later version of Stitchy Aid."
+        val message: String get() = when (kind) {
+            FileKind.PCSTITCH -> "Needlework can't read PCStitch (.pat) files yet. In PCStitch, use File, Export, and save as \"OXS\". Then import that file here."
+            FileKind.WINSTITCH -> "Needlework can't read WinStitch or MacStitch (.chart) files yet. In WinStitch, use File, Export, and save as \"OXS\". Then import that file here."
+            else -> "Reading a ${kind.friendlyName} is coming in a later version of Needlework."
+        }
     }
     data class Failed(val message: String) : ImportResult
 }
 
-/** The single entry point behind the Import button: give it any file and it works out the rest. */
+/** One file type on the Import screen. */
+data class ImportFormat(
+    val kind: FileKind,
+    val title: String,
+    val description: String,
+    val extensions: List<String>,
+    val mimeTypes: List<String>,
+    val readable: Boolean = true,
+)
+
+/** The file types people can pick on the Import screen, most common first. */
+object ImportFormats {
+    val ALL = listOf(
+        ImportFormat(FileKind.OXS, "Cross stitch chart (.oxs)",
+            "Open Cross Stitch files from Pattern Keeper, KG-Chart, Ursa, Cross Stitch Saga, Stitch Fiddle and others",
+            listOf("oxs", "xml"), listOf("application/xml", "text/xml", "application/octet-stream")),
+        ImportFormat(FileKind.PDF, "PDF pattern",
+            "Pick the chart page and turn it into a stitchable pattern",
+            listOf("pdf"), listOf("application/pdf")),
+        ImportFormat(FileKind.IMAGE, "Picture or pixel art",
+            "Photos, drawings and pixel art (JPG, PNG, WebP, GIF, BMP, HEIC)",
+            listOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic"), listOf("image/*")),
+        ImportFormat(FileKind.CSV_GRID, "Colour grid spreadsheet (.csv)",
+            "A chart saved as a spreadsheet, one DMC number per cell",
+            listOf("csv", "tsv", "txt"), listOf("text/csv", "text/comma-separated-values", "text/tab-separated-values", "text/plain")),
+        ImportFormat(FileKind.STITCHY_PROJECT, "Needlework backup (.stitchy)",
+            "A project saved from Needlework or Stitchy Aid, with its progress",
+            listOf("stitchy", "json"), listOf("application/json", "application/octet-stream")),
+        ImportFormat(FileKind.PATTERN_MAKER, "Pattern Maker (.xsd)",
+            "Charts from Pattern Maker for Cross Stitch, version 4",
+            listOf("xsd"), listOf("application/octet-stream")),
+        ImportFormat(FileKind.PCSTITCH, "PCStitch (.pat)",
+            "Not readable yet: export it as OXS from PCStitch first",
+            listOf("pat"), listOf("application/octet-stream"), readable = false),
+        ImportFormat(FileKind.WINSTITCH, "WinStitch / MacStitch (.chart)",
+            "Not readable yet: export it as OXS from WinStitch first",
+            listOf("chart"), listOf("application/octet-stream"), readable = false),
+    )
+}
+
+/** The single entry point behind Import: give it any file and it works out the rest. */
 object PatternImporter {
     fun import(bytes: ByteArray, fileName: String?, now: Long = System.currentTimeMillis()): ImportResult {
-        val title = fileName?.substringBeforeLast('.')?.replace('_', ' ')?.trim()?.ifBlank { null } ?: "My pattern"
+        val title = titleFrom(fileName)
         return try {
             when (val kind = FormatDetector.detect(bytes, fileName)) {
                 FileKind.OXS -> ImportResult.Success(newProject(OxsFormat.read(bytes, title), now, fileName))
+                FileKind.PATTERN_MAKER -> ImportResult.Success(newProject(XsdFormat.read(bytes, title), now, fileName))
+                FileKind.CSV_GRID -> ImportResult.Success(newProject(CsvGridFormat.read(bytes, title), now, fileName))
                 FileKind.STITCHY_PROJECT -> {
                     val p = ProjectCodec.decode(bytes.toString(Charsets.UTF_8))
                     ImportResult.Success(p.copy(id = UUID.randomUUID().toString(), deletedAt = null, updatedAt = now))
                 }
-                FileKind.UNKNOWN -> ImportResult.Failed("Stitchy Aid doesn't recognise this file. Try a cross stitch chart, a PDF pattern or a picture.")
+                FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInPictureEditor(kind)
+                FileKind.UNKNOWN -> ImportResult.Failed("Needlework doesn't recognise this file. Try a cross stitch chart (.oxs), a PDF pattern or a picture.")
                 else -> ImportResult.NotYetSupported(kind)
             }
         } catch (e: PatternReadException) {
@@ -33,6 +82,9 @@ object PatternImporter {
             ImportResult.Failed("This file could not be read. It may be damaged.")
         }
     }
+
+    fun titleFrom(fileName: String?): String =
+        fileName?.substringBeforeLast('.')?.replace('_', ' ')?.trim()?.ifBlank { null } ?: "My pattern"
 
     fun newProject(pattern: Pattern, now: Long, fileName: String? = null) = Project(
         id = UUID.randomUUID().toString(),

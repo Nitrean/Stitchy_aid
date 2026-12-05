@@ -11,8 +11,8 @@ import kotlin.math.sqrt
  * six strands, so 48 m of single strand.
  */
 object SkeinCalculator {
-    private const val SKEIN_SINGLE_STRAND_CM = 8_00.0 * 6
-    private val THREAD_PER_STITCH = 2 * sqrt(2.0) + 2
+    const val SKEIN_SINGLE_STRAND_CM = 8_00.0 * 6
+    val THREAD_PER_STITCH = 2 * sqrt(2.0) + 2
 
     /**
      * @param stitches number of full stitches in this colour

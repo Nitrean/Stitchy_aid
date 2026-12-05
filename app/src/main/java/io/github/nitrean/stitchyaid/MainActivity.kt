@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         viewModel.saveNow()
     }
 
-    /** A file opened with or shared to Stitchy Aid from another app. */
+    /** A file opened with or shared to Needlework from another app. */
     private fun handleIncoming(intent: Intent?) {
         val uri: Uri? = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data

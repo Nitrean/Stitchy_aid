@@ -16,7 +16,7 @@ android {
         targetSdk = 35
         // CI passes a growing build number so each release counts as an update.
         versionCode = System.getenv("STITCHY_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "0.1.0"
+        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "1.1"
     }
 
     // One shared debug key, kept in the repo, so every build (local or CI) is
@@ -66,6 +66,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

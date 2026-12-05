@@ -1,46 +1,54 @@
-# Stitchy Aid
+# Needlework
 
-A free, open-source Android app that helps people cross stitch. It is made for
-tablets (and works on foldables), and designed first for stitchers over 60:
-big text, big buttons, high contrast, and it is always easy to go back.
+A free, open-source Android app that helps people cross stitch (formerly called
+Stitchy Aid). It is made for open foldable phones and tablets, and designed first
+for stitchers over 60: big text, big buttons, high contrast, and it is always
+easy to go back.
 
-## What it does so far (step 1)
+## Version 1.1
 
-- **One Import button.** Pick any file; the app works out what it is.
-  Open Cross Stitch (`.oxs`) charts and Stitchy Aid projects open today.
-  PDF, Pattern Maker (`.xsd`), PCStitch (`.pat`) and pictures are recognised and
-  will be read in later steps.
-- **Home screen** with one big "Continue stitching" button for the pattern you
-  were last working on.
-- **Chart viewer**: pinch to zoom, drag to move, row and column numbers, thick
-  lines every 10 stitches, centre mark. Too-small stitches zoom in when tapped,
-  instead of marking the wrong one.
-- **Mark stitches** by tapping them. Unlimited **Undo**. Progress is saved
-  automatically after every change.
-- **Find your place**: "Welcome back" reminder of the colour you were on, and
-  the last stitches you marked have an orange border.
-- **Colours list** with what is left of each colour; tap one to show only that
-  colour on the chart.
-- **Lock** the chart so a resting hand can't move it. The screen stays on while
-  stitching.
-- **Never lost**: a labelled Back button and a Home button on every screen,
-  confirmations in plain words, and a Bin that keeps removed patterns for 30 days.
-
-The full feature plan is in the project spec; the remaining steps add PDF and
-other formats, thread and shopping lists, photo-to-pattern conversion, art
-tools, an editor and export.
+- **Landing page.** Overall progress (patterns, stitches done, finished), a big
+  "Continue stitching" card, and for every pattern how far along it is overall
+  and colour by colour.
+- **Import or start new.** Pick the kind of file, or let Needlework work it out:
+  - Open Cross Stitch `.oxs` (Pattern Keeper, KG-Chart, Ursa, Cross Stitch Saga,
+    Stitch Fiddle and others)
+  - Pattern Maker for Cross Stitch `.xsd` (version 4)
+  - PDF patterns: pick a page and turn it into a pattern
+  - Pictures and pixel art (JPG, PNG, WebP, GIF, BMP, HEIC)
+  - Colour grid spreadsheets (`.csv`, one DMC number per cell)
+  - Needlework backups
+  - PCStitch `.pat` and WinStitch `.chart` are recognised, with a plain
+    explanation of how to export them as `.oxs`.
+- **The Stitcher** (stitching view): pinch to zoom, drag, twist with two fingers
+  (or tap Turn) to rotate, tap to mark one stitch or a whole patch of one colour,
+  pick the colour you're stitching so only it can be marked, see what's left of
+  each colour (with skeins), hide finished colours, undo, lock, and see how many
+  stitches you did this time.
+- **Thread library.** Every colour the patterns use, per project and for all
+  projects together: skeins needed, skeins still to stitch, what you already
+  have (+/−), and what to buy. Colour codes only, no shops. "Copy shopping list"
+  puts the list on the clipboard.
+- **Picture to pattern.** Turn a photo into a pattern with whole-picture controls
+  only (no brushes): size and fabric, styles (painting, cartoon, poster, pop art,
+  pencil sketch, vintage, pastel), brightness, contrast, colour strength, noise
+  and speckle removal, smoothing that keeps edges, edge strengthening, a box
+  around the subject to separate it from the background (blur, fade, black and
+  white, simplify or leave unstitched), crop, number of colours, colour
+  precision, colour depth, dithering, detail clean-up and backstitch outlines.
 
 ## Building
 
-- `core/` is plain Kotlin (chart model, file formats, colours, progress) and
-  builds anywhere with a JDK: `./gradlew :core:test`
+- `core/` is plain Kotlin (chart model, file formats, colours, progress, picture
+  to pattern, thread library) and builds anywhere with a JDK: `./gradlew :core:test`
 - `app/` is the Android app (Kotlin + Jetpack Compose). It needs the Android
   SDK: `./gradlew :app:assembleDebug`
 
 Every pull request is built on GitHub Actions, and the installable debug APK is
-attached to the run as `stitchy-aid-debug-apk`.
+attached to the run as `stitchy-aid-debug-apk`. Every push to `main` is published
+as a GitHub Release, and the app updates itself from there.
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE). Third-party data is listed in
-[NOTICE](NOTICE).
+GNU General Public License version 3, see [LICENSE](LICENSE). Third-party data
+and code are listed in [NOTICE](NOTICE).

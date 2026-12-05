@@ -1,5 +1,15 @@
-Stitchy Aid
-Copyright 2026 the Stitchy Aid contributors
+Needlework (formerly Stitchy Aid)
+Copyright 2026 the Needlework contributors
+
+Needlework is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License. See LICENSE.
+
+The Pattern Maker (.xsd) reader (core/.../io/XsdFormat.kt) follows the file layout
+and stitch decoding worked out by the Embroiderly project
+(https://github.com/embroidery-space/embroiderly, Copyright Nazar Antoniuk and
+contributors, GPL-3.0) and its format notes
+(https://github.com/embroidery-space/xsp-specs, MIT License).
 
 This product includes DMC thread colour data (core/src/main/resources/threads/dmc.csv)
 from the "dmc" R package by Sharla Gelfand (https://github.com/sharlagelfand/dmc),
@@ -25,4 +35,4 @@ used under the MIT License:
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
-DMC is a trademark of its owner. Stitchy Aid is not affiliated with DMC.
+DMC is a trademark of its owner. Needlework is not affiliated with DMC, Pattern Maker, PCStitch or WinStitch.
