@@ -8,12 +8,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.StitchyRoot
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
+import io.github.nitrean.stitchyaid.update.AppUpdater
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
+    private val updater by lazy { AppUpdater(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,8 +27,23 @@ class MainActivity : ComponentActivity() {
         setContent {
             StitchyTheme {
                 StitchyRoot(viewModel)
+                updater.ready?.let { u ->
+                    ConfirmDialog(
+                        title = "Update ready",
+                        text = "${u.versionName} has been downloaded. Install it now? Your projects and progress are kept.",
+                        confirmText = "Install",
+                        cancelText = "Later",
+                        onConfirm = { viewModel.saveNow(); updater.install() },
+                        onCancel = updater::later,
+                    )
+                }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { updater.checkIfDue() }
     }
 
     override fun onNewIntent(intent: Intent) {
