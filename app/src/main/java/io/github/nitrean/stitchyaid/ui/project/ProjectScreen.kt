@@ -314,21 +314,16 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         Figure("This week", nf.format(facts.thisWeek), m)
         Figure("Days stitched", nf.format(facts.days), m)
         Figure("Days in a row", nf.format(facts.streak), m)
-        Figure("Last 8 weeks", nf.format(facts.weeks.sum()), m)
-        Figure("Best week", nf.format(facts.weeks.maxOrNull() ?: 0), m)
+        if (facts.days >= MIN_DAYS_FOR_WEEKS) {
+            Figure("Last 8 weeks", nf.format(facts.weeks.sum()), m)
+            Figure("Best week", nf.format(facts.weeks.maxOrNull() ?: 0), m)
+        }
     }
 
-    SectionTitle("Your progress over the weeks")
-    Panel(modifier = Modifier.fillMaxWidth()) {
-        if (facts.weeks.all { it == 0 }) {
-            Text(
-                "Each week's stitches will show here as you stitch.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            WeekBars(facts.weeks)
-        }
+    // The weeks only mean something once there are a few days of stitching to show.
+    if (facts.days >= MIN_DAYS_FOR_WEEKS) {
+        SectionTitle("Your progress over the weeks")
+        Panel(modifier = Modifier.fillMaxWidth()) { WeekBars(facts.weeks) }
     }
 
     val todo = facts.colours.filter { !it.isFinished }
@@ -388,6 +383,9 @@ private fun weekLabel(i: Int, n: Int): String = when (val ago = n - 1 - i) {
     1 -> "Last week"
     else -> "$ago weeks ago"
 }
+
+/** Progress over the weeks shows from this many days of stitching on. */
+private const val MIN_DAYS_FOR_WEEKS = 3
 
 private fun compact(n: Int): String = if (n >= 10_000) "${n / 1000}k" else n.toString()
 
