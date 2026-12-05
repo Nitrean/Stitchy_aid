@@ -33,6 +33,26 @@ object ColorMath {
         return Lab(116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
     }
 
+    /** Back from CIELAB to 0xRRGGBB (clipped to what a screen can show). */
+    fun labToRgb(l: Double, a: Double, b: Double): Int {
+        val fy = (l + 16) / 116
+        val fx = fy + a / 500
+        val fz = fy - b / 200
+        fun inv(t: Double) = if (t * t * t > 216.0 / 24389.0) t * t * t else (116 * t - 16) / (24389.0 / 27.0)
+        val x = inv(fx) * 0.95047
+        val y = inv(fy)
+        val z = inv(fz) * 1.08883
+        val rl = x * 3.2404542 - y * 1.5371385 - z * 0.4985314
+        val gl = -x * 0.9692660 + y * 1.8760108 + z * 0.0415560
+        val bl = x * 0.0556434 - y * 0.2040259 + z * 1.0572252
+        fun enc(v: Double): Int {
+            val c = v.coerceIn(0.0, 1.0)
+            val s = if (c <= 0.0031308) 12.92 * c else 1.055 * c.pow(1 / 2.4) - 0.055
+            return (s * 255 + 0.5).toInt()
+        }
+        return rgb(enc(rl), enc(gl), enc(bl))
+    }
+
     /** Relative luminance 0..1, used to pick black or white symbols. */
     fun luminance(rgb: Int): Double =
         0.2126 * linear(red(rgb)) + 0.7152 * linear(green(rgb)) + 0.0722 * linear(blue(rgb))

@@ -33,4 +33,6 @@ data class ViewState(
     val centerY: Float = -1f,
     /** Cell size in density-independent pixels; 0 means "fit the whole chart". */
     val cellSizeDp: Float = 0f,
+    /** Turn of the chart on screen in degrees, clockwise. */
+    val rotation: Float = 0f,
 )

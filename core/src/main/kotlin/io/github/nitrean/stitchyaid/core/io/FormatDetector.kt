@@ -2,12 +2,14 @@ package io.github.nitrean.stitchyaid.core.io
 
 /** The kinds of file the Import button can be given. */
 enum class FileKind(val friendlyName: String) {
-    STITCHY_PROJECT("Stitchy Aid project"),
+    STITCHY_PROJECT("Needlework project"),
     OXS("Open Cross Stitch chart"),
+    CSV_GRID("colour grid spreadsheet"),
     PDF("PDF pattern"),
     IMAGE("picture"),
     PATTERN_MAKER("Pattern Maker chart"),
     PCSTITCH("PCStitch chart"),
+    WINSTITCH("WinStitch or MacStitch chart"),
     UNKNOWN("file"),
 }
 
@@ -27,11 +29,14 @@ object FormatDetector {
         if (bytes.size > 12 && startsWith(bytes, "RIFF".toByteArray()) && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP") return FileKind.IMAGE
         if (bytes.size > 12 && String(bytes, 4, 8, Charsets.US_ASCII).let { it == "ftypheic" || it == "ftypheix" || it == "ftypmif1" || it == "ftypavif" }) return FileKind.IMAGE
 
+        if (XsdFormat.isXsd(bytes)) return FileKind.PATTERN_MAKER
+
         val head = textHead(bytes)
         if (head != null) {
             val trimmed = head.trimStart('﻿', ' ', '\n', '\r', '\t')
             if (trimmed.startsWith("{") && head.contains("\"stitchyFormat\"")) return FileKind.STITCHY_PROJECT
             if (trimmed.startsWith("<") && Regex("<chart[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(head)) return FileKind.OXS
+            if (!trimmed.startsWith("<") && !trimmed.startsWith("{") && CsvGridFormat.looksLikeGrid(head.substringBeforeLast('\n'))) return FileKind.CSV_GRID
         }
 
         val ext = fileName?.substringAfterLast('.', "")?.lowercase()
@@ -39,6 +44,10 @@ object FormatDetector {
             "oxs", "xml" -> FileKind.OXS
             "xsd" -> FileKind.PATTERN_MAKER
             "pat" -> FileKind.PCSTITCH
+            "chart" -> FileKind.WINSTITCH
+            "csv", "tsv" -> FileKind.CSV_GRID
+            "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif" -> FileKind.IMAGE
+            "pdf" -> FileKind.PDF
             "stitchy" -> FileKind.STITCHY_PROJECT
             else -> FileKind.UNKNOWN
         }

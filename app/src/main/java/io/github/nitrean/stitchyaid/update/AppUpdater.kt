@@ -83,7 +83,7 @@ class AppUpdater(private val context: Context) {
     fun install() {
         val update = ready ?: return
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            // Android asks once to allow Stitchy Aid to install updates; afterwards the
+            // Android asks once to allow Needlework to install updates; afterwards the
             // person comes back to the app and the dialog is still waiting.
             context.startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))

@@ -4,11 +4,28 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -32,10 +49,15 @@ import io.github.nitrean.stitchyaid.core.model.PartialKind
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.ChartSession
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Pre-computed colours for drawing one pattern quickly. */
 private class ChartPalette(pattern: Pattern) {
@@ -91,8 +113,12 @@ private val RECENT = Color(0xFFE65100)
 private val RULER_BG = Color(0xEEFFFFFF)
 
 /**
- * The chart itself: pinch to zoom, drag to move, tap a stitch to mark it done.
- * If stitches are too small to tap accurately, a tap zooms in on that spot instead.
+ * The chart itself: pinch to zoom, drag to move, twist with two fingers to turn it,
+ * tap a stitch to mark it done. If stitches are too small to tap accurately, a tap
+ * zooms in on that spot instead.
+ *
+ * Turning works by drawing the chart on a canvas that is rotated as a whole; touches
+ * are turned back into chart positions before they reach the [ChartViewport].
  */
 @Composable
 fun ChartCanvas(
@@ -100,6 +126,7 @@ fun ChartCanvas(
     viewport: ChartViewport,
     onTapCell: (Int) -> Unit,
     onViewChanged: () -> Unit,
+    onRotate: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pattern = session.project.pattern
@@ -108,25 +135,82 @@ fun ChartCanvas(
     val symbolPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD } }
     val rulerPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = android.graphics.Color.BLACK; typeface = Typeface.DEFAULT_BOLD } }
     val locked = session.locked
+    var outer by remember { mutableStateOf(IntSize.Zero) }
+    val rotation = session.rotation
+    val canvasSize = canvasSizeFor(outer, rotation)
+    val density = LocalDensity.current
 
-    Canvas(
+    // Turns a touch position on screen into a position on the (rotated) chart canvas.
+    // Reads the current rotation every time, because gesture handlers outlive a single composition.
+    fun toLocal(p: Offset): Offset {
+        val rot = session.rotation
+        val cs = canvasSizeFor(outer, rot)
+        val c = Offset(outer.width / 2f, outer.height / 2f)
+        val r = rotate(p - c, -rot)
+        return r + Offset(cs.width / 2f, cs.height / 2f)
+    }
+
+    Box(
         modifier
-            .onSizeChanged { size ->
-                val v = session.view
-                viewport.resize(size, v.centerX, v.centerY, v.cellSizeDp)
-            }
+            .clipToBounds()
+            .onSizeChanged { outer = it }
             .pointerInput(locked) {
-                if (!locked) {
-                    detectTransformGestures { centroid, pan, zoom, _ ->
-                        if (zoom != 1f) viewport.zoomBy(zoom, centroid)
-                        viewport.pan(pan)
-                        onViewChanged()
+                if (locked) return@pointerInput
+                awaitEachGesture {
+                    var rotationSum = 0f
+                    var rotating = false
+                    var pastSlop = false
+                    var zoomSum = 1f
+                    var panSum = Offset.Zero
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val cancelled = event.changes.any { it.isConsumed }
+                        if (!cancelled) {
+                            val zoom = event.calculateZoom()
+                            val turn = event.calculateRotation()
+                            val pan = event.calculatePan()
+                            if (!pastSlop) {
+                                zoomSum *= zoom
+                                panSum += pan
+                                rotationSum += turn
+                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                val zoomMotion = abs(1 - zoomSum) * centroidSize
+                                if (zoomMotion > viewConfiguration.touchSlop || panSum.getDistance() > viewConfiguration.touchSlop || abs(rotationSum) > 12f) pastSlop = true
+                            } else {
+                                rotationSum += turn
+                            }
+                            if (pastSlop) {
+                                // A deliberate twist (not the small turn that comes with every pinch) starts turning.
+                                if (!rotating && event.changes.count { it.pressed } >= 2 && abs(rotationSum) > ROTATE_START_DEGREES) rotating = true
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                if (centroid.isSpecified) {
+                                    val before = toLocal(centroid)
+                                    if (rotating && turn != 0f) onRotate(session.rotation + turn)
+                                    if (zoom != 1f) viewport.zoomBy(zoom, toLocal(centroid))
+                                    viewport.pan(rotate(pan, -session.rotation))
+                                    if (rotating && turn != 0f) {
+                                        // Keep the stitches under the fingers in place while turning.
+                                        val after = toLocal(centroid)
+                                        viewport.pan(after - before)
+                                    }
+                                    onViewChanged()
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+                    } while (!cancelled && event.changes.any { it.pressed })
+                    if (rotating) {
+                        // Snap to straight, sideways or upside down when close.
+                        val r = session.rotation
+                        val nearest = (r / 90f).roundToInt() * 90f
+                        if (abs(r - nearest) < SNAP_DEGREES) onRotate(nearest)
                     }
                 }
             }
             .pointerInput(pattern) {
                 detectTapGestures { pos ->
-                    val cell = viewport.cellAt(pos) ?: return@detectTapGestures
+                    val cell = viewport.cellAt(toLocal(pos)) ?: return@detectTapGestures
                     if (viewport.cellDp < MIN_TAP_CELL_DP) {
                         // Too small to hit the right stitch with a finger: bring it closer first.
                         viewport.zoomToCell(cell.first + 0.5f, cell.second + 0.5f, COMFORTABLE_CELL_DP)
@@ -136,71 +220,116 @@ fun ChartCanvas(
                     }
                 }
             }
-            .semantics { contentDescription = "Pattern chart. Tap a stitch to mark it done. Pinch to zoom." },
+            .semantics { contentDescription = "Pattern chart. Tap a stitch to mark it done. Pinch to zoom, twist with two fingers to turn." },
+        contentAlignment = Alignment.Center,
     ) {
-        // Reading these makes the canvas redraw when they change.
-        val version = session.version
-        val highlight = session.highlight
-        val scale = viewport.scale
-        val ox = viewport.offsetX
-        val oy = viewport.offsetY
-        val tracker = session.tracker
+        if (canvasSize.width == 0 || canvasSize.height == 0) return@Box
+        Canvas(
+            Modifier
+                .requiredSize(with(density) { canvasSize.width.toDp() }, with(density) { canvasSize.height.toDp() })
+                .graphicsLayer { rotationZ = rotation }
+                .onSizeChanged { size ->
+                    val v = session.view
+                    viewport.resize(size, v.centerX, v.centerY, v.cellSizeDp)
+                },
+        ) {
+            // Reading these makes the canvas redraw when they change.
+            val version = session.version
+            val highlight = session.highlight
+            val scale = viewport.scale
+            val ox = viewport.offsetX
+            val oy = viewport.offsetY
+            val tracker = session.tracker
 
-        val x0 = max(0, floor(-ox / scale).toInt())
-        val y0 = max(0, floor(-oy / scale).toInt())
-        val x1 = min(pattern.width - 1, ceil((size.width - ox) / scale).toInt())
-        val y1 = min(pattern.height - 1, ceil((size.height - oy) / scale).toInt())
-        if (x1 < x0 || y1 < y0) return@Canvas
+            val x0 = max(0, floor(-ox / scale).toInt())
+            val y0 = max(0, floor(-oy / scale).toInt())
+            val x1 = min(pattern.width - 1, ceil((size.width - ox) / scale).toInt())
+            val y1 = min(pattern.height - 1, ceil((size.height - oy) / scale).toInt())
+            if (x1 < x0 || y1 < y0) return@Canvas
 
-        // Fabric behind the chart.
-        drawRect(palette.fabric, Offset(ox, oy), Size(pattern.width * scale, pattern.height * scale))
+            // Fabric behind the chart.
+            drawRect(palette.fabric, Offset(ox, oy), Size(pattern.width * scale, pattern.height * scale))
 
-        val visible = (x1 - x0 + 1).toLong() * (y1 - y0 + 1)
-        if (visible > MAX_RECTS || scale < 3f) {
-            val img = overview.update(tracker, palette, version, highlight)
-            drawImage(
-                img,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(pattern.width, pattern.height),
-                dstOffset = IntOffset(ox.toInt(), oy.toInt()),
-                dstSize = IntSize((pattern.width * scale).toInt(), (pattern.height * scale).toInt()),
-                filterQuality = FilterQuality.None,
-            )
-        } else {
-            drawCells(pattern, tracker, palette, highlight, scale, ox, oy, x0, y0, x1, y1)
-            drawPartials(pattern, palette, highlight, scale, ox, oy)
-        }
-
-        if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1)
-        drawBackstitches(pattern, palette, highlight, scale, ox, oy)
-
-        val showSymbols = scale / density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
-        if (showSymbols) {
-            symbolPaint.textSize = scale * 0.72f
-            val canvas = drawContext.canvas.nativeCanvas
-            val baseline = -(symbolPaint.ascent() + symbolPaint.descent()) / 2f
-            for (y in y0..y1) for (x in x0..x1) {
-                val i = y * pattern.width + x
-                val c = pattern.cells[i]
-                if (c < 0 || tracker.isDone(i) || (highlight >= 0 && c != highlight)) continue
-                symbolPaint.color = palette.symbolColor[c]
-                canvas.drawText(pattern.palette[c].symbol, ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale + baseline, symbolPaint)
+            val visible = (x1 - x0 + 1).toLong() * (y1 - y0 + 1)
+            if (visible > MAX_RECTS || scale < 3f) {
+                val img = overview.update(tracker, palette, version, highlight)
+                drawImage(
+                    img,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(pattern.width, pattern.height),
+                    dstOffset = IntOffset(ox.toInt(), oy.toInt()),
+                    dstSize = IntSize((pattern.width * scale).toInt(), (pattern.height * scale).toInt()),
+                    filterQuality = FilterQuality.None,
+                )
+            } else {
+                drawCells(pattern, tracker, palette, highlight, scale, ox, oy, x0, y0, x1, y1)
+                drawPartials(pattern, palette, highlight, scale, ox, oy)
             }
-        }
 
-        // The last few stitches marked get an orange outline so people can find their place.
-        val recent = tracker.recentCells.takeLast(RECENT_OUTLINED)
-        if (recent.isNotEmpty()) {
-            val stroke = Stroke(width = max(3f, scale * 0.12f))
-            for (i in recent) {
-                val x = i % pattern.width
-                val y = i / pattern.width
-                drawRect(RECENT, Offset(ox + x * scale, oy + y * scale), Size(scale, scale), style = stroke)
+            if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1)
+            drawBackstitches(pattern, palette, highlight, scale, ox, oy)
+
+            val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
+            if (showSymbols) {
+                symbolPaint.textSize = scale * 0.72f
+                val canvas = drawContext.canvas.nativeCanvas
+                val baseline = -(symbolPaint.ascent() + symbolPaint.descent()) / 2f
+                val turned = rotation != 0f
+                for (y in y0..y1) for (x in x0..x1) {
+                    val i = y * pattern.width + x
+                    val c = pattern.cells[i]
+                    if (c < 0 || tracker.isDone(i) || (highlight >= 0 && c != highlight)) continue
+                    symbolPaint.color = palette.symbolColor[c]
+                    val cx = ox + (x + 0.5f) * scale
+                    val cy = oy + (y + 0.5f) * scale
+                    if (turned) {
+                        // Symbols stay upright when the chart is turned.
+                        canvas.save()
+                        canvas.rotate(-rotation, cx, cy)
+                        canvas.drawText(pattern.palette[c].symbol, cx, cy + baseline, symbolPaint)
+                        canvas.restore()
+                    } else {
+                        canvas.drawText(pattern.palette[c].symbol, cx, cy + baseline, symbolPaint)
+                    }
+                }
             }
-        }
 
-        if (scale / density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
+            // The last few stitches marked get an orange outline so people can find their place.
+            val recent = tracker.recentCells.takeLast(RECENT_OUTLINED)
+            if (recent.isNotEmpty()) {
+                val stroke = Stroke(width = max(3f, scale * 0.12f))
+                for (i in recent) {
+                    val x = i % pattern.width
+                    val y = i / pattern.width
+                    drawRect(RECENT, Offset(ox + x * scale, oy + y * scale), Size(scale, scale), style = stroke)
+                }
+            }
+
+            if (rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
+        }
     }
+}
+
+/** The canvas matches the screen when straight or sideways; at other angles it must cover the screen's diagonal. */
+private fun canvasSizeFor(outer: IntSize, rotation: Float): IntSize {
+    if (outer.width == 0 || outer.height == 0) return IntSize.Zero
+    val r = ((rotation % 360f) + 360f) % 360f
+    return when (r) {
+        0f, 180f -> outer
+        90f, 270f -> IntSize(outer.height, outer.width)
+        else -> {
+            val d = ceil(sqrt(outer.width.toFloat() * outer.width + outer.height.toFloat() * outer.height)).toInt()
+            IntSize(d, d)
+        }
+    }
+}
+
+private fun rotate(p: Offset, degrees: Float): Offset {
+    if (degrees == 0f) return p
+    val rad = Math.toRadians(degrees.toDouble())
+    val c = cos(rad).toFloat()
+    val s = sin(rad).toFloat()
+    return Offset(p.x * c - p.y * s, p.x * s + p.y * c)
 }
 
 private fun DrawScope.drawCells(
@@ -319,4 +448,6 @@ const val COMFORTABLE_CELL_DP = 40f
 private const val SYMBOL_CELL_DP = 16f
 private const val MAX_RECTS = 40_000L
 private const val RECENT_OUTLINED = 8
+private const val ROTATE_START_DEGREES = 15f
+private const val SNAP_DEGREES = 10f
 

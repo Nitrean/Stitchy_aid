@@ -86,10 +86,13 @@ class CoreTest {
         assertIs<ImportResult.Failed>(r)
     }
 
-    @Test fun pdfIsRecognisedButNotYetRead() {
+    @Test fun pdfAndPicturesGoToThePictureEditor() {
         val r = PatternImporter.import("%PDF-1.4".toByteArray(), "pattern.pdf")
-        assertIs<ImportResult.NotYetSupported>(r)
+        assertIs<ImportResult.OpenInPictureEditor>(r)
         assertEquals(FileKind.PDF, r.kind)
+        val x = PatternImporter.import(byteArrayOf(1, 0, 2, 0), "roses.pat")
+        assertIs<ImportResult.NotYetSupported>(x)
+        assertTrue(x.message.contains("OXS"))
     }
 
     @Test fun progressWithUndo() {
