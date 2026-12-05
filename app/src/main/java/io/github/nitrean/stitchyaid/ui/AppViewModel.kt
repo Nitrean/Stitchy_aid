@@ -367,53 +367,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return pattern to read.report.summary() + symbolsNote
     }
 
-    /**
-     * Stitch-alongs: reads the next part from a file and adds it to project [id]. Finished
-     * stitches stay finished. Pattern files and designer PDFs work; a part that is only a picture
-     * has to be scanned first.
-     */
-    fun addPart(id: String, uri: Uri, placement: io.github.nitrean.stitchyaid.core.progress.PartPlacement) {
-        viewModelScope.launch {
-            busyText = "Adding the new part…"
-            try {
-                if (chart?.project?.id == id) { saveNow(); chart = null }
-                val project = projects.firstOrNull { it.id == id } ?: return@launch
-                val (bytes, name) = readUri(uri)
-                if (bytes == null) {
-                    notice = Notice("Couldn't open the file", "This file could not be opened. It may be too large, or it was moved.")
-                    return@launch
-                }
-                val part: io.github.nitrean.stitchyaid.core.model.Pattern? = when (val result = withContext(Dispatchers.Default) { PatternImporter.import(bytes, name) }) {
-                    is ImportResult.Success -> result.project.pattern
-                    is ImportResult.OpenInScanner -> if (result.kind == FileKind.PDF) readPdfPattern(bytes, name)?.first else null
-                    else -> null
-                }
-                if (part == null) {
-                    if (notice == null) notice = Notice(
-                        "Couldn't add this part",
-                        "Needlework can add parts from pattern files and designer PDFs. This file is a picture or a scanned page: scan it as a new pattern first, or ask the designer for the PDF.",
-                    )
-                    return@launch
-                }
-                val now = System.currentTimeMillis()
-                val merged = withContext(Dispatchers.Default) { io.github.nitrean.stitchyaid.core.progress.PartMerger.add(project, part, placement, now) }
-                val updated = merged.project.copy(
-                    parts = project.parts + io.github.nitrean.stitchyaid.core.model.PartInfo(name ?: "Part ${project.parts.size + 2}", now, merged.how),
-                )
-                repo.save(updated)
-                projects = projects.map { if (it.id == id) updated else it }
-                notice = Notice(
-                    "Part added",
-                    "${merged.how}. ${merged.added} new stitches; everything you had finished is still marked. The chart is now ${updated.pattern.width} × ${updated.pattern.height}.",
-                )
-            } catch (e: Exception) {
-                notice = Notice("Couldn't add this part", "Something went wrong while adding the part. Your project is unchanged.")
-            } finally {
-                busyText = null
-            }
-        }
-    }
-
     /** The number of stitches the stitcher wants to do each day on project [id]; 0 for none. */
     fun setDailyGoal(id: String, goal: Int) {
         updateProject(id) { it.copy(dailyGoal = goal.coerceIn(0, 100_000), updatedAt = System.currentTimeMillis()) }

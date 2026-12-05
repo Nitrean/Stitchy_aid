@@ -1,7 +1,5 @@
 package io.github.nitrean.stitchyaid.ui.project
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,17 +22,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,7 +54,6 @@ import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
 import io.github.nitrean.stitchyaid.core.progress.History
-import io.github.nitrean.stitchyaid.core.progress.PartPlacement
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
@@ -191,7 +185,6 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
     Text(ProjectInfo.sizeText(p) + " · ${p.pattern.fabricCount}-count fabric", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (p.pattern.designer.isNotBlank()) Text("Designed by ${p.pattern.designer}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (p.pattern.notes.isNotBlank()) Text(p.pattern.notes, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    StitchAlong(vm, p)
 }
 
 /** Today's stitches against the stitcher's own daily goal, which they set here with big buttons. */
@@ -264,72 +257,6 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     }
 }
 
-/**
- * Stitch-alongs: the designer sends the pattern in parts. Each new part is added to this
- * project, so the chart grows and finished stitches stay finished.
- */
-@Composable
-private fun StitchAlong(vm: AppViewModel, p: Project) {
-    var choosing by remember { mutableStateOf(false) }
-    var placement by remember { mutableStateOf(PartPlacement.AUTO) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.addPart(p.id, uri, placement)
-    }
-    SectionTitle("Stitch-along")
-    Panel(modifier = Modifier.fillMaxWidth()) {
-        if (p.parts.isEmpty()) {
-            Text(
-                "Stitching a pattern that comes out in parts? Add each new part here. The chart grows, and everything you've stitched stays marked.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Text("Part 1: ${p.sourceFileName.ifBlank { "the first part" }}", style = MaterialTheme.typography.bodyLarge)
-            p.parts.forEachIndexed { i, part ->
-                Spacer(Modifier.height(6.dp))
-                Text("Part ${i + 2}: ${part.name}", style = MaterialTheme.typography.bodyLarge)
-                Text(part.how, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = { choosing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Add the next part", style = MaterialTheme.typography.labelLarge)
-        }
-    }
-    if (choosing) {
-        AlertDialog(
-            onDismissRequest = { choosing = false },
-            title = { Text("Where does the new part go?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (pl in PartPlacement.entries) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable { placement = pl }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = placement == pl, onClick = { placement = pl })
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(pl.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(pl.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { choosing = false; picker.launch(arrayOf("*/*")) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
-                    Text("Choose the file")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { choosing = false }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) { Text("Cancel") }
-            },
-        )
-    }
-}
 
 private fun planText(p: Project): String {
     val s = p.plan

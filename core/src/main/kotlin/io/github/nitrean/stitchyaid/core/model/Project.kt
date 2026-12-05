@@ -29,8 +29,6 @@ data class Project(
     val history: List<DayProgress> = emptyList(),
     /** Stitches the stitcher wants to do each day; 0 means no goal. */
     val dailyGoal: Int = 0,
-    /** Stitch-along parts added to this project after the first, oldest first. */
-    val parts: List<PartInfo> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -51,6 +49,3 @@ data class ViewState(
 @Serializable
 data class DayProgress(val day: Long, val done: Int)
 
-/** One stitch-along part added to a project: its file name, when it was added, and where it went. */
-@Serializable
-data class PartInfo(val name: String, val addedAt: Long, val how: String)

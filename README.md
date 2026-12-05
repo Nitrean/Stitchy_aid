@@ -19,7 +19,6 @@ easy to go back.
 - **Parking in your working area.** Mark any working area (one row, one column, a 10 × 10 block or any size; after the first tap there are quick buttons for row, column and 10 × 10). The panel lists the threads in that area with what's left of each, so you can stitch one thread alone. A P flag shows where each thread parks: its next stitch outside the area. "Next area" moves on to the next area of the same size.
 - **Tick off part stitches and backstitch.** Tap a half, quarter or three-quarter stitch, or a backstitch line, to mark it done. Backstitch still to do is dashed; done is solid. Undo works for all of them.
 - **Daily goal** in the project view: set how many stitches you'd like to do each day and see today's count and how many days in a row you met it.
-- **Stitch-alongs** in the project view: "Add the next part" adds a new part to the same project. Needlework finds where it joins (or you say below, to the right or on top), reuses threads you already have, and keeps all your progress.
 
 ## Version 1.2
 
