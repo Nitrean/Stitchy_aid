@@ -41,6 +41,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.EmojiEvents
+import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
@@ -208,6 +211,11 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             session, viewport, onTap = { x, y, r -> if (vm.tapChart(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
             swipe = true, onSwipe = { cells -> if (vm.swipeCells(cells)) buzz(false) },
             paperLook = vm.settings.paperLook,
+            filter = session.stitchFilter,
+            showRecent = vm.settings.showRecent,
+            showTens = vm.settings.showTens,
+            showRulers = vm.settings.showRulers,
+            showCentre = vm.settings.showCentre,
             onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
         )
         if (session.rotation != 0f && !session.pickingStart && !session.selectingArea) {
@@ -222,6 +230,23 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
         } else if (session.showWelcome) {
             WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         }
+        if (session.stitchFilter != StitchFilter.ALL && session.highlight < 0) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                shadowElevation = 4.dp,
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Tune, contentDescription = null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("${session.stitchFilter.label} only", style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.width(12.dp))
+                    LabelButton("All", null, { session.stitchFilter = StitchFilter.ALL }, outlined = true)
+                }
+            }
+        }
+        CheerView(session, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
         if (session.highlight >= 0) {
             val entry = session.project.pattern.palette[session.highlight]
             Surface(
@@ -237,6 +262,44 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                     Spacer(Modifier.width(12.dp))
                     LabelButton("Show all", null, { session.highlight = -1 }, outlined = true)
                 }
+            }
+        }
+    }
+}
+
+/** "Well done!" A big card when the pattern is finished; a short note that fades when a colour is. */
+@Composable
+private fun CheerView(session: ChartSession, modifier: Modifier) {
+    val cheer = session.cheer ?: return
+    if (cheer.whole) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { session.cheer = null }) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), modifier = Modifier.widthIn(max = 480.dp)) {
+                Column(Modifier.padding(28.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(96.dp))
+                    Text("Well done!", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+                    Text("${cheer.text} is finished.", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    Button(onClick = { session.cheer = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                        Text("Thank you", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+    } else {
+        LaunchedEffect(cheer) {
+            kotlinx.coroutines.delay(2500)
+            if (session.cheer == cheer) session.cheer = null
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = RoundedCornerShape(24.dp),
+            shadowElevation = 6.dp,
+            modifier = modifier,
+        ) {
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.EmojiEvents, contentDescription = null, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(cheer.text, style = MaterialTheme.typography.titleMedium)
             }
         }
     }
@@ -276,7 +339,7 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
         ProgressSummary(vm, session)
-        PlanCard(vm, session, viewport, onViewChanged, openPlan)
+        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) PlanCard(vm, session, viewport, onViewChanged, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1.4f))
             AreaButton(vm, session, Modifier.weight(1f))
@@ -305,6 +368,17 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: and
                 open = if (open == "colour") null else "colour"
             }
         }
+        val pattern2 = session.project.pattern
+        if (pattern2.partials.isNotEmpty() || pattern2.backstitches.isNotEmpty()) {
+            FoldTab("Stitch type", session.stitchFilter.label, Icons.Filled.Tune, open == "type" || session.stitchFilter != StitchFilter.ALL, Modifier.fillMaxWidth()) {
+                open = if (open == "type") null else "type"
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(open == "type") {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                StitchTypes(session, Modifier.padding(12.dp)) { open = null }
+            }
+        }
         androidx.compose.animation.AnimatedVisibility(open == "work") {
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.padding(12.dp)) { WorkBy(vm, session, showTitle = false, onChosen = { open = null }) }
@@ -323,6 +397,37 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: and
             }
         }
         if (open == null && session.highlight >= 0) CurrentColour(session)
+    }
+}
+
+/**
+ * The stitch types in this pattern, each with how many are left. Picking one makes only that
+ * type bright and markable, and a tap anywhere near it is enough: easier for shaky hands.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun StitchTypes(session: ChartSession, modifier: Modifier, onPicked: () -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val v = session.version
+    val p = session.project.pattern
+    val t = session.tracker
+    fun partsLeft(f: StitchFilter) = p.partials.indices.count { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.partials[it].kind) && !t.isPartialDone(it) }
+    fun partsAny(f: StitchFilter) = p.partials.any { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }
+    val options = buildList {
+        add(StitchFilter.ALL to null)
+        add(StitchFilter.FULL to (t.totalStitches - t.doneStitches))
+        if (partsAny(StitchFilter.HALF)) add(StitchFilter.HALF to partsLeft(StitchFilter.HALF))
+        if (partsAny(StitchFilter.QUARTER)) add(StitchFilter.QUARTER to partsLeft(StitchFilter.QUARTER))
+        if (p.backstitches.isNotEmpty()) add(StitchFilter.BACKSTITCH to (p.backstitches.size - t.doneBackstitchCount))
+    }
+    androidx.compose.foundation.layout.FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((f, left) in options) {
+            androidx.compose.material3.FilterChip(
+                selected = session.stitchFilter == f,
+                onClick = { session.stitchFilter = f; onPicked() },
+                label = { Text(if (left == null) f.label else "${f.label} · $left", style = MaterialTheme.typography.titleSmall) },
+                modifier = Modifier.heightIn(min = 60.dp),
+            )
+        }
     }
 }
 
@@ -356,7 +461,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProgressSummary(vm, session, compact = true)
-        CompactPlan(session, openPlan)
+        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             UndoButton(vm, session, Modifier.weight(1.4f))
             AreaButton(vm, session, Modifier.weight(1f))

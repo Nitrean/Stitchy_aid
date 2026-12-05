@@ -55,6 +55,13 @@ import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.WavingHand
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import io.github.nitrean.stitchyaid.update.UpdateStatus
 import kotlinx.coroutines.launch
@@ -75,6 +82,16 @@ fun SettingsScreen(vm: AppViewModel) {
                     SwitchRow("Keep screen on", Icons.Filled.LightMode, s.keepScreenOn, s::changeKeepScreenOn)
                     SwitchRow("Buzz on each mark", Icons.Filled.Vibration, s.vibrate, s::changeVibrate)
                     SwitchRow("Panel on the left", Icons.Filled.VerticalSplit, s.panelLeft, s::changePanelLeft)
+                }
+                Fold("On the chart", Icons.Filled.Visibility) {
+                    SwitchRow("Stitching guide (next stitches)", Icons.Filled.Route, s.showGuide, s::changeShowGuide)
+                    SwitchRow("\"Now\" card", Icons.Filled.PlayArrow, s.showNowCard, s::changeShowNowCard)
+                    SwitchRow("P flags (parking)", Icons.Filled.LocalParking, s.showParking, s::changeShowParking)
+                    SwitchRow("Orange border on last stitches", Icons.Filled.History, s.showRecent, s::changeShowRecent)
+                    SwitchRow("Thick line every 10", Icons.Filled.GridOn, s.showTens, s::changeShowTens)
+                    SwitchRow("Row and column numbers", Icons.Filled.Numbers, s.showRulers, s::changeShowRulers)
+                    SwitchRow("Centre mark", Icons.Filled.CenterFocusStrong, s.showCentre, s::changeShowCentre)
+                    SwitchRow("Welcome back note", Icons.Filled.WavingHand, s.showWelcome, s::changeShowWelcome)
                 }
                 Fold("New patterns", Icons.Filled.Route, value = s.defaultStrategy.label) { close ->
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
