@@ -111,7 +111,8 @@ class ChartSession(project: Project) {
     var showParking by mutableStateOf(true)
 
     /** Only this type of stitch is shown bright and can be marked, so small stitches are easy to hit. */
-    var stitchFilter by mutableStateOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL)
+    /** The stitch types shown on the chart; the others are hidden and can't be marked. */
+    var visibleTypes by mutableStateOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.EVERY)
 
     /** "Well done" for a finished pattern (big) or a finished colour (small), or null. */
     var cheer by mutableStateOf<Cheer?>(null)
@@ -536,7 +537,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (p.inBounds(x, y)) toggleCell(p.index(x, y))
             return false
         }
-        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight, c.stitchFilter) ?: return false
+        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight, c.visibleTypes) ?: return false
         if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) return toggleCell(hit.index)
         if (!c.tracker.toggle(hit)) return false
         changed(c)
@@ -559,10 +560,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = chart ?: return false
         if (cells.isEmpty() || c.pickingStart || c.selectingArea) return false
         val p = c.project.pattern
-        val filter = c.stitchFilter
-        if (filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.ALL && filter != io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL) {
-            // One type picked: mark every stitch of that type along the swipe.
-            val hits = io.github.nitrean.stitchyaid.core.progress.StitchHits.inCells(p, cells.toList(), filter, c.highlight)
+        val types = c.visibleTypes
+        if (types != setOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL)) {
+            // Mark every shown stitch along the swipe: full, part and backstitch, as one step.
+            val hits = io.github.nitrean.stitchyaid.core.progress.StitchHits.inCells(p, cells.toList(), types, c.highlight)
             val first = hits.firstOrNull() ?: return false
             if (!c.tracker.markHits(hits, !c.tracker.isDone(first))) return false
             changed(c)
