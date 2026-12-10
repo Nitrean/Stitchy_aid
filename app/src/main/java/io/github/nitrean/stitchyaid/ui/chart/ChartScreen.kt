@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -716,17 +717,34 @@ internal fun ControlButton(text: String, icon: ImageVector, modifier: Modifier =
 private fun ColourList(session: ChartSession, modifier: Modifier, onPicked: () -> Unit = {}) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     val pattern = session.project.pattern
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase().removePrefix("dmc").trim()
     val rows = session.tracker.colorProgress().filter { it.total > 0 && !(session.hideFinished && it.isFinished) }
+        .filter { cp ->
+            val e = pattern.palette[cp.color]
+            q.isEmpty() || e.symbol.lowercase() == q || e.thread.code.lowercase().startsWith(q) || e.thread.name.lowercase().contains(q)
+        }
         // Colours still to do first, the one being stitched at the top.
         .sortedWith(compareByDescending<ColorProgress> { it.color == session.highlight }.thenBy { it.isFinished })
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (pattern.palette.size > 6) item {
+            androidx.compose.material3.OutlinedTextField(
+                value = query,
+                onValueChange = { query = it.take(30) },
+                singleLine = true,
+                label = { Text("Find a number, name or symbol") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                textStyle = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         items(rows, key = { it.color }) { cp ->
             ColourRow(session, cp, selected = session.highlight == cp.color) {
                 session.highlight = if (session.highlight == cp.color) -1 else cp.color
                 onPicked()
             }
         }
-        if (rows.isEmpty() && pattern.palette.isNotEmpty()) {
+        if (rows.isEmpty() && q.isEmpty() && pattern.palette.isNotEmpty()) {
             item { Text("This pattern only has outlines.", style = MaterialTheme.typography.bodyMedium) }
         }
     }

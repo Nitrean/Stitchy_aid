@@ -47,6 +47,42 @@ sealed interface Screen {
     data class Library(val projectId: String? = null) : Screen
     /** The pattern scanner: photos, pictures or a PDF of an existing pattern. */
     data object Scan : Screen
+    /** Fix or recolour: correct a pattern that was read wrongly, or use other threads. */
+    data class Edit(val projectId: String) : Screen
+}
+
+/** What a tap on the chart does while fixing a pattern. */
+enum class EditTool(val label: String) {
+    MOVE("Move"),
+    PAINT("Paint"),
+    ERASE("Clear"),
+    PICK("Pick colour"),
+    REMOVE_ROW("Remove a row"),
+    REMOVE_COLUMN("Remove a column"),
+    ADD_ROW("Add a row"),
+    ADD_COLUMN("Add a column"),
+}
+
+/** Fixing one pattern: every change is saved at once, and Undo takes it back. */
+class EditSession(project: Project) {
+    var project by mutableStateOf(project)
+        internal set
+    /** What the chart shows: the pattern as printed, without progress, so every symbol can be seen. */
+    var chart by mutableStateOf(display(project))
+        internal set
+    internal val undo = ArrayDeque<Project>()
+    var canUndo by mutableStateOf(false)
+        internal set
+    var tool by mutableStateOf(EditTool.MOVE)
+    /** The colour painted with, by palette index. */
+    var colour by mutableIntStateOf(if (project.pattern.palette.isEmpty()) -1 else 0)
+    /** A row or column change waiting for "yes": the tool and the row or column number. */
+    var confirm by mutableStateOf<Pair<EditTool, Int>?>(null)
+
+    companion object {
+        fun display(p: Project) = ChartSession(p.copy(doneCells = LongArray(0), doneBackstitches = LongArray(0), donePartials = LongArray(0), doneKnots = LongArray(0), recentCells = emptyList()))
+            .also { it.showPlan = false; it.showWelcome = false; it.showParking = false }
+    }
 }
 
 
@@ -164,6 +200,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var scan by mutableStateOf<ScanSession?>(null)
         private set
+    var edit by mutableStateOf<EditSession?>(null)
+        private set
     private var cameraFile: File? = null
 
     private val inventory = ThreadInventory(app)
@@ -230,7 +268,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openProject(id: String) {
         if (projects.none { it.id == id }) return
-        while (current is Screen.Chart || current is Screen.Project || current is Screen.Demos) back()
+        while (current is Screen.Chart || current is Screen.Project || current is Screen.Demos || current is Screen.Edit) back()
         navigate(Screen.Project(id))
     }
 
@@ -250,6 +288,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             saveNow(flushTime = true)
             chart = null
         }
+        if (screen is Screen.Edit) edit = null
         if (screen is Screen.Scan) {
             scan?.dispose()
             scan = null
@@ -263,6 +302,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is Screen.Library -> "library"
             is Screen.Project -> "project:${screen.projectId}"
             is Screen.Chart -> "chart:${screen.projectId}"
+            is Screen.Edit -> "project:${screen.projectId}"
         }
         prefs.edit().putString(KEY_SCREEN, value).apply()
     }
@@ -334,7 +374,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun readPdfExactly(bytes: ByteArray, name: String?): Boolean {
         val (pattern, summary) = readPdfPattern(bytes, name) ?: return false
         addProject(PatternImporter.newProject(pattern, System.currentTimeMillis(), name))
-        notice = Notice("Pattern read from the PDF", summary)
+        notice = Notice("Pattern read from the PDF", summary + "\n\nAnything read wrong? Use \"Fix or recolour\" on the pattern's page.")
         return true
     }
 
@@ -1006,6 +1046,91 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
         notice = Notice("Backup opened", parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ".")
         if (backup.projects.size == 1) openProject(backup.projects.single().id)
+    }
+
+    // ---- Fix or recolour -----------------------------------------------------
+
+    fun openEditor(id: String) {
+        val p = projects.firstOrNull { it.id == id } ?: return
+        if (current is Screen.Chart) back()
+        edit = EditSession(p)
+        navigate(Screen.Edit(id))
+    }
+
+    /** Makes one change to the pattern being fixed, saves it, and remembers it for Undo. */
+    fun editChange(change: (Project, Long) -> Project) {
+        val e = edit ?: return
+        val before = e.project
+        val after = change(before, System.currentTimeMillis())
+        if (after === before) return
+        e.undo.addLast(before)
+        while (e.undo.size > 50) e.undo.removeFirst()
+        e.canUndo = true
+        setEdited(e, after)
+    }
+
+    fun editUndo() {
+        val e = edit ?: return
+        val before = e.undo.removeLastOrNull() ?: return
+        e.canUndo = e.undo.isNotEmpty()
+        setEdited(e, before.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    private fun setEdited(e: EditSession, p: Project) {
+        e.project = p
+        e.chart = EditSession.display(p)
+        if (e.colour >= p.pattern.palette.size) e.colour = p.pattern.palette.lastIndex
+        projects = projects.map { if (it.id == p.id) p else it }
+        viewModelScope.launch { repo.save(p) }
+    }
+
+    /** A tap on the chart while fixing: paint, clear, pick a colour, or pick a row or column. */
+    fun editTap(fx: Float, fy: Float) {
+        val e = edit ?: return
+        val pat = e.project.pattern
+        val x = kotlin.math.floor(fx).toInt()
+        val y = kotlin.math.floor(fy).toInt()
+        if (!pat.inBounds(x, y)) return
+        val cell = pat.index(x, y)
+        when (e.tool) {
+            EditTool.MOVE -> Unit
+            EditTool.PAINT -> if (e.colour >= 0) editChange { p, now -> io.github.nitrean.stitchyaid.core.edit.PatternEditor.paint(p, listOf(cell), e.colour, now) }
+            EditTool.ERASE -> editChange { p, now -> io.github.nitrean.stitchyaid.core.edit.PatternEditor.paint(p, listOf(cell), io.github.nitrean.stitchyaid.core.model.Pattern.EMPTY, now) }
+            EditTool.PICK -> {
+                val c = pat.cells[cell]
+                if (c >= 0) { e.colour = c; e.tool = EditTool.PAINT }
+            }
+            EditTool.REMOVE_ROW, EditTool.ADD_ROW -> e.confirm = e.tool to y
+            EditTool.REMOVE_COLUMN, EditTool.ADD_COLUMN -> e.confirm = e.tool to x
+        }
+    }
+
+    /** A swipe while painting or clearing: all the squares along it, as one step. */
+    fun editSwipe(cells: IntArray) {
+        val e = edit ?: return
+        val color = when (e.tool) {
+            EditTool.PAINT -> e.colour.takeIf { it >= 0 } ?: return
+            EditTool.ERASE -> io.github.nitrean.stitchyaid.core.model.Pattern.EMPTY
+            else -> return
+        }
+        editChange { p, now -> io.github.nitrean.stitchyaid.core.edit.PatternEditor.paint(p, cells.toList(), color, now) }
+    }
+
+    /** "Yes" to removing or adding the row or column that was tapped. */
+    fun editConfirm() {
+        val e = edit ?: return
+        val (tool, n) = e.confirm ?: return
+        e.confirm = null
+        val E = io.github.nitrean.stitchyaid.core.edit.PatternEditor
+        editChange { p, now ->
+            when (tool) {
+                EditTool.REMOVE_ROW -> E.removeRows(p, n, n, now)
+                EditTool.REMOVE_COLUMN -> E.removeColumns(p, n, n, now)
+                EditTool.ADD_ROW -> E.insertRow(p, n, now)
+                EditTool.ADD_COLUMN -> E.insertColumn(p, n, now)
+                else -> p
+            }
+        }
     }
 
     /** Saves shortly after the last change, so there is never a Save button to forget. */

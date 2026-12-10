@@ -5,6 +5,11 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.8
+
+- **Fix or recolour.** On a pattern's page, "Fix or recolour" puts right a pattern that was read wrongly, or swaps threads. Give a colour another DMC thread, another symbol or a different number of strands; merge two colours that are really one thread (a symbol read twice); paint or clear squares with a tap or a swipe; pick a colour from the chart; remove a row or column repeated where two pages overlap, or add a missing one; change the name and fabric count. Every change keeps your progress and is saved at once, and Undo takes it back. Needlework is still not a design program: there is no blank canvas.
+- **Find a colour.** The colour list in the Stitcher has a search box for a DMC number, a colour name or a symbol.
+
 ## Version 1.7
 
 - **Backups.** Settings → Backup saves one file with every pattern, your progress, stitching time, notes and photos. Open it on another phone or tablet to carry on there; opening it again later brings the newer progress across and never takes progress away. On a pattern's page, "Send to another phone or tablet" shares just that pattern.
