@@ -70,6 +70,10 @@ screen stack → `Navigator`; the open chart → `StitchingController`; the open
 `EditController`; the scanner → `ImportController`; threads owned → `ThreadsController`;
 notices → `Messages`. Anything else reads it from there.
 
+**Rule A3 (screens don't decide).** A screen never counts, filters or searches project or thread
+data itself. If it needs "which threads are short" or "how many half stitches are left", that
+is a `core` function, tested there.
+
 **Rule A2 (one figure, one place).** A number shown in more than one place is worked out in one
 `core` function: progress figures in `ProjectSummary`, skeins in `SkeinCalculator.skeins`,
 fabric counts in `FabricCalculator.COUNTS`, "today" in `History.today`.
@@ -157,15 +161,15 @@ Every feature, where its truth lives, who acts on it, and where it is shown and 
 | Read a designer PDF | `pdf.PdfChartReader` | `ImportController` | Add new | `PdfChartTest` |
 | Scan a picture | `scan.*`, `image.*` | `ImportController` + `ScanSession` | Scanner | `ScannerTest` |
 | Free patterns | `demo.DemoPatterns` | `ImportController.addDemo` | Free patterns | `ScreenTest.freePatterns` |
-| Mark stitches | `progress.StitchHits`, `ProgressTracker` | `StitchingController.tap/swipeCells/undo` | Stitcher | `TrackingTest`, `ScreenTest.marking` |
+| Mark stitches, show stitch types | `progress.StitchHits`, `ProgressTracker`, `StitchFilter.presentIn` | `StitchingController.tap/swipeCells/undo` | Stitcher | `TrackingTest`, `ScreenTest.marking` |
 | Progress figures | `progress.ProjectSummary` (D2) | — | Home, project page, Stitcher | `ArchitectureRulesTest` |
 | Well done / colour done | `progress.Milestones` | `StitchingController` | Stitcher | `ArchitectureRulesTest` |
 | Stitching plan, areas, parking | `plan.StitchPlanner`, `Parking` | `StitchingController` | Stitcher plan panel | `PlannerTest` |
 | Timer, history, goals, streaks | `progress.History` | `StitchingController.saveNow`, `ProjectActions.setDailyGoal` | Project page, Stitcher | `NewFeaturesTest`, `ArchitectureRulesTest` |
 | Notes on squares | `model.ChartNote` | `StitchingController.saveNote` | Stitcher | `ScreenTest` |
 | Progress photos | `model.ProgressPhoto` | `ProjectActions` + `PhotoStore` | Project page | — |
-| Fix or recolour | `edit.PatternEditor` (D1) | `EditController` | Fix or recolour | `EditorTest`, `ArchitectureRulesTest` |
-| Threads and skeins | `threads.ThreadUsage`, `SkeinCalculator` | `ThreadsController` | Threads, Stitcher colour list | `ArchitectureRulesTest` |
+| Fix or recolour, thread search | `edit.PatternEditor` (D1), `ThreadCatalog.search` | `EditController` | Fix or recolour | `EditorTest`, `ArchitectureRulesTest` |
+| Threads and skeins, short, to buy | `threads.ThreadUsage`, `LibraryLine.short`, `SkeinCalculator` | `ThreadsController` | Threads, Stitcher colour list | `ArchitectureRulesTest` |
 | Fabric size | `threads.FabricCalculator` | — | Project page, Fix or recolour | `CoreTest` |
 | Backup and share | `io.Backup` (newer wins) | `Backups` | Settings, project page | `CoreTest` |
 | Settings | — | `AppSettings` | Settings | `ScreenTest.settings` |
@@ -288,3 +292,18 @@ What was found, and what changed.
 | One 1,200-line view model owning navigation, importing, scanning, stitching, editing, photos, backups and threads | `Navigator`, `Messages`, `DeviceFiles`, `ProjectStore` and one controller per feature; `AppViewModel` only wires them (section 2) |
 | Camera photos and picked files read in two copies of the same code | `DeviceFiles` |
 | Saves launched independently could land out of order (an older copy last) | `ProjectStore` writes in order |
+
+## 12. Pass 2: rules out of screens, tidy files, UX
+
+Mapped again from the code after pass 1. What was found, and what changed.
+
+| Found | Changed to |
+|---|---|
+| "Short of threads" worked out in two screens, differently: the project page hid it when the sewing box was empty, the Threads screen showed every thread in red | `LibraryLine.short` (only when the box is kept) and `ThreadUsage.toBuy`, used by both. With an empty box, Threads now says how to see what's short instead of a wall of red |
+| Thread search written inside the thread picker | `ThreadCatalog.search` |
+| Stitch types in a pattern and stitches left per type worked out in the Stitcher screen | `StitchFilter.presentIn`, `ProgressTracker.left` (rule A3) |
+| About 120 fully written-out names (`io.github…core.plan.Parking.rowAt`) across 23 files | Plain imports |
+| The Stitcher screen file was 900 lines | `ChartScreen` (layout), `ChartProgress`, `ChartColours`, `ChartNotes` |
+| Stitcher panel buttons were cut off on a phone and a folded phone ("Filter by colour: All co…") | "Colour: All" and "Stitches: All" |
+| Home showed the latest pattern twice (the big card, then again in the list) | The list below shows the other patterns, as "More patterns" |
+| Progress bars worked out `percent / 100` in each screen | `ProjectSummary.fraction` |

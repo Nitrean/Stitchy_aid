@@ -10,12 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** A newer build, published as a GitHub Release, that is downloaded and ready to install. */
 data class ReadyUpdate(val versionCode: Long, val versionName: String, val apk: File)
@@ -46,7 +47,7 @@ class AppUpdater(private val context: Context) {
 
     private var lastCheck = 0L
     private var dismissedVersion = 0L
-    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val running = AtomicBoolean(false)
 
     val installedVersion: Long
         get() = PackageInfoCompat.getLongVersionCode(

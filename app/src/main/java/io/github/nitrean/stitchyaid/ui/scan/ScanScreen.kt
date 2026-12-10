@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -419,7 +421,7 @@ private fun Stepper(label: String, value: Int, onChange: (Int) -> Unit) {
                 if (value > 0) "$value" else "…",
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
             StepButton("+1") { onChange(value + 1) }
             StepButton("+10") { onChange(value + 10) }
@@ -432,7 +434,7 @@ private fun StepButton(text: String, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
         modifier = Modifier.heightIn(min = 56.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp),
         border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
     ) { Text(text, style = MaterialTheme.typography.titleMedium) }
 }

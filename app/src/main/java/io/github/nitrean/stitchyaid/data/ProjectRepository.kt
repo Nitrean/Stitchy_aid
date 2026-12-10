@@ -2,12 +2,12 @@ package io.github.nitrean.stitchyaid.data
 
 import io.github.nitrean.stitchyaid.core.io.ProjectCodec
 import io.github.nitrean.stitchyaid.core.model.Project
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Stores each project as one JSON file in the app's private storage. Patterns never leave the device. */
 class ProjectRepository(private val dir: File) {

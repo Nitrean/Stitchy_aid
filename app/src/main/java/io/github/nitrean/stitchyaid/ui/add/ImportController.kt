@@ -4,11 +4,18 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
 import io.github.nitrean.stitchyaid.core.io.FileKind
 import io.github.nitrean.stitchyaid.core.io.ImportResult
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
+import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.core.model.SymbolMask
+import io.github.nitrean.stitchyaid.core.pdf.PdfChartReader
+import io.github.nitrean.stitchyaid.data.ImageLoader
+import io.github.nitrean.stitchyaid.data.PdfVector
 import io.github.nitrean.stitchyaid.ui.app.AppServices
+import io.github.nitrean.stitchyaid.ui.app.Backups
 import io.github.nitrean.stitchyaid.ui.app.Notice
 import io.github.nitrean.stitchyaid.ui.app.Screen
 import io.github.nitrean.stitchyaid.ui.scan.ScanSession
@@ -20,7 +27,7 @@ import kotlinx.coroutines.withContext
  * Getting a pattern in: any file (PatternImporter decides what it is), a designer's PDF read
  * exactly, the free patterns, and the picture scanner.
  */
-class ImportController(private val s: AppServices, private val backups: io.github.nitrean.stitchyaid.ui.app.Backups) {
+class ImportController(private val s: AppServices, private val backups: Backups) {
     private val app get() = s.app
     private val scope get() = s.scope
     private val store get() = s.store
@@ -88,26 +95,26 @@ class ImportController(private val s: AppServices, private val backups: io.githu
     }
 
     /** The pattern in a designer's PDF and a few words on how it was read, or null when only the scanner can read it. */
-    private suspend fun readPdfPattern(bytes: ByteArray, name: String?): Pair<io.github.nitrean.stitchyaid.core.model.Pattern, String>? {
+    private suspend fun readPdfPattern(bytes: ByteArray, name: String?): Pair<Pattern, String>? {
         val ctx = app
         messages.busyText = "Reading the PDF…"
         val title = PatternImporter.titleFrom(name)
         val result = withContext(Dispatchers.Default) {
-            val doc = io.github.nitrean.stitchyaid.data.PdfVector.read(ctx, bytes) ?: return@withContext null
-            io.github.nitrean.stitchyaid.core.pdf.PdfChartReader.read(doc.pages, title, doc.text)?.let { it to doc }
+            val doc = PdfVector.read(ctx, bytes) ?: return@withContext null
+            PdfChartReader.read(doc.pages, title, doc.text)?.let { it to doc }
         } ?: return null
         val (read, doc) = result
         messages.busyText = "Checking the chart…"
         // The picture check: render each chart page and compare it with what was read from the drawing.
         val agreement = withContext(Dispatchers.IO) {
             runCatching {
-                io.github.nitrean.stitchyaid.data.ImageLoader.PdfPages(ctx, bytes).use { pages ->
+                ImageLoader.PdfPages(ctx, bytes).use { pages ->
                     val scores = read.pieces.mapNotNull { piece ->
                         val vp = doc.pages.getOrNull(piece.page) ?: return@mapNotNull null
                         if (piece.page >= pages.count) return@mapNotNull null
                         val bmp = pages.render(piece.page, 2000)
-                        val img = io.github.nitrean.stitchyaid.data.ImageLoader.toRgb(bmp)
-                        io.github.nitrean.stitchyaid.core.pdf.PdfChartReader.pictureAgreement(piece, img, img.width / vp.width)
+                        val img = ImageLoader.toRgb(bmp)
+                        PdfChartReader.pictureAgreement(piece, img, img.width / vp.width)
                     }
                     if (scores.isEmpty()) null else scores.average().toFloat()
                 }
@@ -125,18 +132,18 @@ class ImportController(private val s: AppServices, private val backups: io.githu
         messages.busyText = "Copying the chart's symbols…"
         val masks = withContext(Dispatchers.IO) {
             runCatching {
-                io.github.nitrean.stitchyaid.data.ImageLoader.PdfPages(ctx, bytes).use { pages ->
+                ImageLoader.PdfPages(ctx, bytes).use { pages ->
                     read.symbolSamples.mapValues { (_, list) ->
                         val squares = list.filter { it.page < pages.count }.map { sm ->
                             pages.renderRegion(sm.page, sm.left, sm.top, sm.width, sm.height, SYMBOL_SAMPLE_PX)
                         }
-                        io.github.nitrean.stitchyaid.core.model.SymbolMask.fromSquares(squares, SYMBOL_SAMPLE_PX)
+                        SymbolMask.fromSquares(squares, SYMBOL_SAMPLE_PX)
                     }
                 }
             }.getOrNull().orEmpty()
         }
         val palette = read.pattern.palette.mapIndexed { i, e ->
-            masks[i]?.let { e.copy(symbolMask = io.github.nitrean.stitchyaid.core.model.SymbolMask.encode(it)) } ?: e
+            masks[i]?.let { e.copy(symbolMask = SymbolMask.encode(it)) } ?: e
         }
         val copied = palette.count { it.symbolMask.isNotEmpty() }
         val pattern = read.pattern.copy(palette = palette)
@@ -153,7 +160,7 @@ class ImportController(private val s: AppServices, private val backups: io.githu
 
     /** Adds one of the patterns that come with the app and opens it. */
     fun addDemo(id: String) {
-        val demo = io.github.nitrean.stitchyaid.core.demo.DemoPatterns.find(id) ?: return
+        val demo = DemoPatterns.find(id) ?: return
         scope.launch {
             addProject(PatternImporter.newProject(demo.pattern, System.currentTimeMillis(), demo.title))
         }

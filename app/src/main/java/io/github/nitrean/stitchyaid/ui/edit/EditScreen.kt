@@ -1,7 +1,6 @@
 package io.github.nitrean.stitchyaid.ui.edit
 
 import androidx.compose.foundation.BorderStroke
-import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,8 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TableRows
@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -57,12 +58,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import io.github.nitrean.stitchyaid.core.edit.PatternEditor
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
+import io.github.nitrean.stitchyaid.core.threads.FabricCalculator
 import io.github.nitrean.stitchyaid.core.threads.ThreadCatalog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.edit.EditSession
-
 import io.github.nitrean.stitchyaid.ui.chart.ChartCanvas
 import io.github.nitrean.stitchyaid.ui.chart.ChartViewport
 import io.github.nitrean.stitchyaid.ui.chart.ControlButton
@@ -71,6 +72,9 @@ import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.common.Fold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.edit.EditSession
+import io.github.nitrean.stitchyaid.ui.theme.Sizes
+
 
 /**
  * Fix or recolour: put right a pattern that was read wrongly (a colour, a symbol read twice,
@@ -136,7 +140,7 @@ private fun EditChart(vm: AppViewModel, session: EditSession, modifier: Modifier
                 onSwipe = vm.editing::swipe,
                 showRecent = false,
             )
-            androidx.compose.material3.Surface(
+            Surface(
                 color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shape = RoundedCornerShape(16.dp),
@@ -236,7 +240,7 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
             LabelButton("Save the name", null, { vm.editing.change { pr, now -> PatternEditor.rename(pr, title, now) } }, outlined = true, enabled = title.isNotBlank() && title != p.title)
             Text("Fabric count", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in io.github.nitrean.stitchyaid.core.threads.FabricCalculator.COUNTS) {
+                for (n in FabricCalculator.COUNTS) {
                     FilterChip(
                         selected = p.fabricCount == n,
                         onClick = { vm.editing.change { pr, now -> PatternEditor.setFabricCount(pr, n, now) } },
@@ -260,8 +264,8 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
     var picking by remember { mutableStateOf(false) }
     var mergeInto by remember { mutableIntStateOf(-1) }
     var symbol by remember(index) { mutableStateOf(e.symbol) }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Swatch(e.thread.rgb, e.symbol, 56, e.symbolMask)
@@ -323,21 +327,16 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
 @Composable
 fun ThreadPicker(title: String, onPick: (ThreadColor) -> Unit, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    val all = ThreadCatalog.DMC.threads
-    val q = query.trim().lowercase().removePrefix("dmc").trim()
-    val found = remember(q) {
-        if (q.isEmpty()) all.take(40)
-        else all.filter { it.code.lowercase() == q }.plus(all.filter { it.code.lowercase().startsWith(q) || it.name.lowercase().contains(q) }).distinct().take(40)
-    }
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
-        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
+    val found = remember(query) { ThreadCatalog.DMC.search(query) }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.take(30) }, singleLine = true,
                     label = { Text("DMC number or name") }, textStyle = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
                 )
-                androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(found.size) { k ->
                         val t = found[k]
                         Row(

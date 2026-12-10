@@ -1,8 +1,6 @@
 package io.github.nitrean.stitchyaid.ui.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import io.github.nitrean.stitchyaid.core.progress.History
-import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +64,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.core.progress.History
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
+import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.Panel
@@ -89,8 +89,10 @@ fun HomeScreen(vm: AppViewModel) {
     var addMenu by remember { mutableStateOf(false) }
     val current = projects.filter { stats[it.id]?.finished != true }
     val finished = projects.filter { stats[it.id]?.finished == true }
-    val shown = if (showFinished) finished else current
     val latest = current.firstOrNull()
+    // The latest pattern has its own card at the top, so the list below doesn't repeat it.
+    val others = current.drop(1)
+    val shown = if (showFinished) finished else others
 
     AppScaffold(
         title = "Needlework",
@@ -117,10 +119,10 @@ fun HomeScreen(vm: AppViewModel) {
                         })
                     }
                 }
-                if (projects.isNotEmpty()) {
+                if (others.isNotEmpty() || finished.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-                            Text("Your patterns", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+                            Text(if (latest != null) "More patterns" else "Your patterns", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
                             if (finished.isNotEmpty()) {
                                 SingleChoiceSegmentedButtonRow {
                                     SegmentedButton(
@@ -140,7 +142,7 @@ fun HomeScreen(vm: AppViewModel) {
                 }
                 if (vm.store.loaded && projects.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { EmptyHome(onAdd = { addMenu = true }, onDemos = vm.nav::openDemos) }
-                } else if (vm.store.loaded && shown.isEmpty()) {
+                } else if (vm.store.loaded && shown.isEmpty() && latest == null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             if (showFinished) "None finished yet." else "All finished ✓",
@@ -237,7 +239,7 @@ private fun ContinueCard(p: Project, stats: ProjectSummary, wide: Boolean, onOpe
         val details: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(p.pattern.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                ThinProgress(stats.percent / 100f)
+                ThinProgress(stats.fraction)
                 Text(
                     "${stats.percent}% · ${nf.format(stats.left)} to go",
                     style = MaterialTheme.typography.bodyLarge,
@@ -283,7 +285,7 @@ fun ProjectTile(p: Project, stats: ProjectSummary, onOpen: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 160.dp)
             Text(p.pattern.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ThinProgress(stats.percent / 100f)
+            ThinProgress(stats.fraction)
             Text(
                 if (stats.finished) "Finished ✓" else "${stats.percent}%",
                 style = MaterialTheme.typography.bodyMedium,

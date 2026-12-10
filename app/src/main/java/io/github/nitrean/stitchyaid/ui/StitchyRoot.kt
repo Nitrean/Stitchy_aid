@@ -7,32 +7,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.nitrean.stitchyaid.ui.add.DemosScreen
+import io.github.nitrean.stitchyaid.ui.app.Screen
 import io.github.nitrean.stitchyaid.ui.chart.ChartScreen
 import io.github.nitrean.stitchyaid.ui.common.BusyDialog
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
+import io.github.nitrean.stitchyaid.ui.edit.EditScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
-import io.github.nitrean.stitchyaid.ui.add.DemosScreen
-import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
-import io.github.nitrean.stitchyaid.ui.settings.SettingsScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
+import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
 import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
-import io.github.nitrean.stitchyaid.ui.app.Screen
+import io.github.nitrean.stitchyaid.ui.settings.SettingsScreen
 
 @Composable
 fun StitchyRoot(vm: AppViewModel) {
@@ -54,7 +55,7 @@ fun StitchyRoot(vm: AppViewModel) {
             }
             is Screen.Edit -> {
                 val session = vm.editing.session
-                if (session != null && session.project.id == screen.projectId) io.github.nitrean.stitchyaid.ui.edit.EditScreen(vm, session) else HomeScreen(vm)
+                if (session != null && session.project.id == screen.projectId) EditScreen(vm, session) else HomeScreen(vm)
             }
             is Screen.Chart -> {
                 val session = vm.stitching.session

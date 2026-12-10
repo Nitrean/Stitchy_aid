@@ -31,10 +31,16 @@ data class LibraryLine(
     val skeinsNeeded: Int,
     val skeinsLeft: Int,
     val owned: Int,
+    /** The person keeps their sewing box in the app (something is entered). Without it, "short" would say nothing. */
+    val boxKept: Boolean = true,
 ) {
     /** Skeins still missing to finish everything left to stitch. */
     val missing: Int get() = (skeinsLeft - owned).coerceAtLeast(0)
     val key: String get() = ThreadUsage.key(thread)
+    /** Used by at least one pattern (not just a thread in the sewing box). */
+    val used: Boolean get() = projects.isNotEmpty()
+    /** Used, and there aren't enough skeins in the sewing box to finish (only when the box is kept). */
+    val short: Boolean get() = boxKept && used && missing > 0
 }
 
 /**
@@ -42,6 +48,9 @@ data class LibraryLine(
  * needs, so it's easy to see which colours are needed. Colour codes only.
  */
 object ThreadUsage {
+    /** The shopping list: threads ticked as needed, and threads that are short. */
+    fun toBuy(lines: List<LibraryLine>, needed: Set<String>): List<LibraryLine> = lines.filter { it.key in needed || it.short }
+
     fun key(t: ThreadColor) = "${t.brand.uppercase()}|${t.code.uppercase()}"
 
     fun forProject(project: Project): List<ThreadNeed> {
@@ -106,7 +115,7 @@ object ThreadUsage {
                 acc[key] = Acc(t ?: ThreadColor(brand, code, code, 0x888888))
             }
         }
-        return acc.map { (key, a) -> LibraryLine(a.thread, a.projects.distinct(), a.needed, a.left, owned[key] ?: 0) }
+        return acc.map { (key, a) -> LibraryLine(a.thread, a.projects.distinct(), a.needed, a.left, owned[key] ?: 0, boxKept = owned.isNotEmpty()) }
             .sortedWith(codeOrder { it.thread })
     }
 

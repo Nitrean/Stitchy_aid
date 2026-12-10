@@ -233,6 +233,14 @@ class ProgressTracker(
             donePartialCount >= pattern.partials.size && doneBackstitchCount >= pattern.backstitches.size && doneKnotCount >= pattern.knots.size
     }
 
+    /** Stitches of type [type] still to do. */
+    fun left(type: StitchFilter): Int = when (type) {
+        StitchFilter.FULL -> totalStitches - doneStitches
+        StitchFilter.BACKSTITCH -> pattern.backstitches.size - doneBackstitchCount
+        StitchFilter.KNOT -> pattern.knots.size - doneKnotCount
+        StitchFilter.HALF, StitchFilter.QUARTER -> pattern.partials.indices.count { type.allows(StitchKind.PARTIAL, pattern.partials[it].kind) && it !in donePart }
+    }
+
     /** Colours whose full stitches are all done, by palette index. */
     fun finishedColours(): Set<Int> = totals.indices.filter { totals[it] > 0 && doneCounts[it] >= totals[it] }.toSet()
 

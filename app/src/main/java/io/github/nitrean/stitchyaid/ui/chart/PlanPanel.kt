@@ -1,14 +1,12 @@
 package io.github.nitrean.stitchyaid.ui.chart
 
 import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.TouchApp
-import io.github.nitrean.stitchyaid.ui.common.Fold
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +47,7 @@ import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.chart.ChartSession
+import io.github.nitrean.stitchyaid.ui.common.Fold
 
 /** "Now" card: the current step of the stitching plan, with Show me, Later and the full plan. */
 @Composable
@@ -124,7 +125,7 @@ private fun PlanButton(text: String, icon: ImageVector?, modifier: Modifier = Mo
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 56.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (icon != null) Icon(icon, contentDescription = null)

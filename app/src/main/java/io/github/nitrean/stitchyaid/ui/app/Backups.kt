@@ -1,16 +1,20 @@
 package io.github.nitrean.stitchyaid.ui.app
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import io.github.nitrean.stitchyaid.core.io.Backup
 import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.ui.chart.StitchingController
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Backups: every pattern to one file, one pattern sent to another device, and opening a backup. */
-class Backups(private val s: AppServices, private val stitching: io.github.nitrean.stitchyaid.ui.chart.StitchingController) {
+class Backups(private val s: AppServices, private val stitching: StitchingController) {
     private val app get() = s.app
     private val scope get() = s.scope
     private val store get() = s.store
@@ -23,15 +27,15 @@ class Backups(private val s: AppServices, private val stitching: io.github.nitre
 
     /** A file name for a new backup, such as "Needlework 2026-12-10.needlework". */
     fun backupName(project: Project? = null): String {
-        val date = java.time.LocalDate.now().toString()
+        val date = LocalDate.now().toString()
         val what = project?.pattern?.title?.replace(Regex("[\\/:*?\"<>|]"), " ")?.trim()?.take(40) ?: "Needlework"
-        return "$what $date.${io.github.nitrean.stitchyaid.core.io.Backup.EXTENSION}"
+        return "$what $date.${Backup.EXTENSION}"
     }
 
     private suspend fun backupBytes(list: List<Project>): ByteArray = withContext(Dispatchers.IO) {
         val pictures = LinkedHashMap<String, ByteArray>()
         for (p in list) for (ph in p.photos) photos.read(p.id, ph.file)?.let { pictures["${p.id}/${ph.file}"] = it }
-        io.github.nitrean.stitchyaid.core.io.Backup.write(list, pictures, System.currentTimeMillis())
+        Backup.write(list, pictures, System.currentTimeMillis())
     }
 
     /** Saves every pattern, with progress, history, notes and photos, to the file the person picked. */
@@ -66,21 +70,21 @@ class Backups(private val s: AppServices, private val stitching: io.github.nitre
                 File(dir, backupName(p)).also { it.writeBytes(bytes) }
             }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
-            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                type = io.github.nitrean.stitchyaid.core.io.Backup.MIME
-                putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                putExtra(android.content.Intent.EXTRA_SUBJECT, p.pattern.title)
-                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = Backup.MIME
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, p.pattern.title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            runCatching { context.startActivity(android.content.Intent.createChooser(send, "Send \"${p.pattern.title}\"")) }
+            runCatching { context.startActivity(Intent.createChooser(send, "Send \"${p.pattern.title}\"")) }
                 .onFailure { messages.notice = Notice("Nothing to send with", "No app on this device can send files.") }
         }
     }
 
     /** Opens a backup: new patterns are added, and patterns already here take the newer progress. */
-    suspend fun restore(backup: io.github.nitrean.stitchyaid.core.io.Backup.Contents) {
+    suspend fun restore(backup: Backup.Contents) {
         stitching.saveNow(flushTime = true)
-        val merged = io.github.nitrean.stitchyaid.core.io.Backup.merge(store.all, backup.projects)
+        val merged = Backup.merge(store.all, backup.projects)
         val before = store.all.associateBy { it.id }
         val changed = merged.projects.filter { p ->
             val old = before[p.id]

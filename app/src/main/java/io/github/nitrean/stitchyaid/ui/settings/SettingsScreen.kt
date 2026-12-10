@@ -1,5 +1,7 @@
 package io.github.nitrean.stitchyaid.ui.settings
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,12 +17,30 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VerticalSplit
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.WavingHand
 import androidx.compose.material.icons.outlined.Spa
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -42,31 +62,14 @@ import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
 import io.github.nitrean.stitchyaid.data.ThemeChoice
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
+import io.github.nitrean.stitchyaid.ui.common.Fold
+import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.Panel
 import io.github.nitrean.stitchyaid.ui.common.SectionTitle
-import io.github.nitrean.stitchyaid.ui.common.LabelButton
-import io.github.nitrean.stitchyaid.ui.common.Fold
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Route
-import androidx.compose.material.icons.filled.VerticalSplit
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.LocalParking
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Numbers
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.WavingHand
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import io.github.nitrean.stitchyaid.update.UpdateStatus
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.launch
 
 /** Settings, each group folded away until opened. */
@@ -75,10 +78,10 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(vm: AppViewModel) {
     val s = vm.settings
     val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument(io.github.nitrean.stitchyaid.core.io.Backup.MIME),
+        ActivityResultContracts.CreateDocument(io.github.nitrean.stitchyaid.core.io.Backup.MIME),
     ) { uri -> if (uri != null) vm.backups.writeBackup(uri) }
     val openBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+        ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) vm.importing.importFile(uri) }
     AppScaffold(title = "Settings", onBack = vm.nav::back, onHome = null) {
         Column(
@@ -120,7 +123,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                 }
                 val last = s.lastBackup
-                Fold("Backup", Icons.Filled.Backup, value = if (last == 0L) "Never saved" else "Last saved " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(last))) {
+                Fold("Backup", Icons.Filled.Backup, value = if (last == 0L) "Never saved" else "Last saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(last))) {
                     Text(
                         "One file with every pattern, your progress, time, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there. Opening it again later brings the newer progress across.",
                         style = MaterialTheme.typography.bodyMedium,
