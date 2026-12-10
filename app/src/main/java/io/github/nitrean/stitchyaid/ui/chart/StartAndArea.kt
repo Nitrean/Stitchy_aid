@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.ChartSession
+import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /** A short name for each way of working, for buttons. */
@@ -86,7 +86,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
     var start by remember { mutableStateOf(session.planSettings.start.takeIf { it != StartPoint.CHOSEN } ?: StartPoint.CENTRE) }
     fun chosen() = session.planSettings.copy(strategy = strategy, start = start)
     ModalBottomSheet(
-        onDismissRequest = { vm.confirmStart(chosen()) },
+        onDismissRequest = { vm.stitching.confirmStart(chosen()) },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
@@ -104,7 +104,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
                 StartPicker(start, Modifier.widthIn(max = 320.dp).weight(1f)) { start = it }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
-                        onClick = { vm.confirmStart(chosen()); session.pickingStart = true },
+                        onClick = { vm.stitching.confirmStart(chosen()); session.pickingStart = true },
                         modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget),
                     ) {
                         Icon(Icons.Filled.TouchApp, contentDescription = null)
@@ -112,7 +112,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
                         Text("Tap a square", style = MaterialTheme.typography.labelLarge)
                     }
                     OutlinedButton(
-                        onClick = { vm.confirmStart(chosen()); vm.startAreaSelection() },
+                        onClick = { vm.stitching.confirmStart(chosen()); vm.stitching.startAreaSelection() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget),
                     ) {
                         Icon(Icons.Filled.CropFree, contentDescription = null)
@@ -121,7 +121,7 @@ fun StartGuide(vm: AppViewModel, session: ChartSession) {
                     }
                 }
             }
-            Button(onClick = { vm.confirmStart(chosen()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(top = 8.dp)) {
+            Button(onClick = { vm.stitching.confirmStart(chosen()) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(top = 8.dp)) {
                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(32.dp))
                 Spacer(Modifier.width(10.dp))
                 Text("Start stitching", style = MaterialTheme.typography.titleLarge)
@@ -206,7 +206,7 @@ fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
                 Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(14.dp))
                 OutlinedButton(
-                    onClick = vm::cancelChartTool,
+                    onClick = vm.stitching::cancelTool,
                     modifier = Modifier.heightIn(min = 56.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.inverseOnSurface),
                 ) { Text("Cancel", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inverseOnSurface) }
@@ -215,7 +215,7 @@ fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
                 // Quick shapes from the square just tapped.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((label, kind) in listOf("This row" to "row", "This column" to "column", "10 × 10" to "block")) {
-                        Button(onClick = { vm.areaPreset(kind) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                        Button(onClick = { vm.stitching.areaPreset(kind) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                     }
@@ -237,7 +237,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession, showTitle: Boolean = true, o
                 FilterChip(
                     selected = s.strategy == st,
                     onClick = {
-                        vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
+                        vm.stitching.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
                         vm.settings.changeDefaultStrategy(st)
                         onChosen()
                     },
@@ -257,15 +257,15 @@ fun WorkBy(vm: AppViewModel, session: ChartSession, showTitle: Boolean = true, o
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { vm.cancelChartTool(); session.pickingStart = true; onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+            OutlinedButton(onClick = { vm.stitching.cancelTool(); session.pickingStart = true; onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                 Text("Pick start", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             if (s.hasArea) {
-                OutlinedButton(onClick = vm::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                OutlinedButton(onClick = vm.stitching::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                     Text("Whole pattern", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             } else {
-                OutlinedButton(onClick = { vm.startAreaSelection(); onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                OutlinedButton(onClick = { vm.stitching.startAreaSelection(); onChosen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                     Text("Working area", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
@@ -311,7 +311,7 @@ fun AreaThreads(vm: AppViewModel, session: ChartSession) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = vm::nextArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+            OutlinedButton(onClick = vm.stitching::nextArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                 Text("Next area", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
             OutlinedButton(onClick = { session.showParking = !session.showParking }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
@@ -329,20 +329,20 @@ fun AreaButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     Box(modifier) {
         ControlButton("Area", Icons.Filled.CropFree, Modifier.fillMaxWidth(), highlighted = has || session.selectingArea) {
             when {
-                session.selectingArea -> vm.cancelChartTool()
+                session.selectingArea -> vm.stitching.cancelTool()
                 has -> menu = true
-                else -> vm.startAreaSelection()
+                else -> vm.stitching.startAreaSelection()
             }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text("Mark a new working area", style = MaterialTheme.typography.bodyLarge) },
-                onClick = { menu = false; vm.startAreaSelection() },
+                onClick = { menu = false; vm.stitching.startAreaSelection() },
                 modifier = Modifier.heightIn(min = 60.dp),
             )
             DropdownMenuItem(
                 text = { Text("Next area along", style = MaterialTheme.typography.bodyLarge) },
-                onClick = { menu = false; vm.nextArea() },
+                onClick = { menu = false; vm.stitching.nextArea() },
                 modifier = Modifier.heightIn(min = 60.dp),
             )
             DropdownMenuItem(
@@ -352,7 +352,7 @@ fun AreaButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
             )
             DropdownMenuItem(
                 text = { Text("Use the whole pattern", style = MaterialTheme.typography.bodyLarge) },
-                onClick = { menu = false; vm.clearArea() },
+                onClick = { menu = false; vm.stitching.clearArea() },
                 modifier = Modifier.heightIn(min = 60.dp),
             )
         }

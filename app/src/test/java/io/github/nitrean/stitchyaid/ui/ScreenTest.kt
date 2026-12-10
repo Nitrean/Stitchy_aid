@@ -15,7 +15,6 @@ import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.DayProgress
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
-import io.github.nitrean.stitchyaid.ui.common.ProjectInfo
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -42,7 +41,7 @@ abstract class ScreenTest(private val sizeName: String) {
         val app = ApplicationProvider.getApplicationContext<StitchyApp>()
         // Every test starts from the same projects: one half stitched, one not started.
         val now = System.currentTimeMillis()
-        val today = ProjectInfo.today(now)
+        val today = io.github.nitrean.stitchyaid.core.progress.History.today(now)
         val cat = PatternImporter.newProject(DemoPatterns.find("cat")!!.pattern, now - 40 * 86_400_000L, "Ginger cat")
         val tracker = ProgressTracker(cat)
         val half = cat.pattern.cells.indices.filter { cat.pattern.cells[it] >= 0 }.let { it.take(it.size / 2) }
@@ -65,8 +64,8 @@ abstract class ScreenTest(private val sizeName: String) {
         // main thread's queue moving while waiting, or the last step can sit there unrun.
         compose.waitUntil(60_000) {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            if (!vm.loaded) Thread.sleep(20)
-            vm.loaded
+            if (!vm.store.loaded) Thread.sleep(20)
+            vm.store.loaded
         }
         compose.waitForIdle()
     }
@@ -91,14 +90,14 @@ abstract class ScreenTest(private val sizeName: String) {
 
     @Test
     fun project() {
-        compose.runOnUiThread { vm.openProject(started.id) }
+        compose.runOnUiThread { vm.nav.openProject(started.id) }
         shows("Continue stitching")
         shoot("project")
     }
 
     @Test
     fun stitcher() {
-        compose.runOnUiThread { vm.openProject(started.id); vm.openChart(started.id) }
+        compose.runOnUiThread { vm.nav.openProject(started.id); vm.stitching.open(started.id) }
         compose.waitForIdle()
         shows("Undo")
         shoot("stitcher")
@@ -106,30 +105,30 @@ abstract class ScreenTest(private val sizeName: String) {
 
     @Test
     fun stitcherFirstTime() {
-        val cottage = vm.projects.first { it.pattern.title == "Cottage" }
-        compose.runOnUiThread { vm.openProject(cottage.id); vm.openChart(cottage.id) }
+        val cottage = vm.store.all.first { it.pattern.title == "Cottage" }
+        compose.runOnUiThread { vm.nav.openProject(cottage.id); vm.stitching.open(cottage.id) }
         compose.waitForIdle()
-        assertTrue(vm.chart!!.showStartGuide)
+        assertTrue(vm.stitching.session!!.showStartGuide)
         shoot("stitcher-first-time")
     }
 
     @Test
     fun marking() {
-        compose.runOnUiThread { vm.openProject(started.id); vm.openChart(started.id) }
+        compose.runOnUiThread { vm.nav.openProject(started.id); vm.stitching.open(started.id) }
         compose.waitForIdle()
-        val session = vm.chart!!
+        val session = vm.stitching.session!!
         val before = session.tracker.doneStitches
         val p = session.project.pattern
         val cell = p.cells.indices.first { p.cells[it] >= 0 && !session.tracker.isDone(it) }
-        compose.runOnUiThread { vm.tapChart(cell % p.width + 0.5f, cell / p.width + 0.5f, 0.2f) }
+        compose.runOnUiThread { vm.stitching.tap(cell % p.width + 0.5f, cell / p.width + 0.5f, 0.2f) }
         assertEquals(before + 1, session.tracker.doneStitches)
-        compose.runOnUiThread { vm.undo() }
+        compose.runOnUiThread { vm.stitching.undo() }
         assertEquals(before, session.tracker.doneStitches)
     }
 
     @Test
     fun editor() {
-        compose.runOnUiThread { vm.openProject(started.id); vm.openEditor(started.id) }
+        compose.runOnUiThread { vm.nav.openProject(started.id); vm.editing.open(started.id) }
         compose.waitForIdle()
         shows("Undo")
         shoot("fix-or-recolour")
@@ -137,21 +136,21 @@ abstract class ScreenTest(private val sizeName: String) {
 
     @Test
     fun threads() {
-        compose.runOnUiThread { vm.openLibrary() }
+        compose.runOnUiThread { vm.nav.openLibrary() }
         compose.waitForIdle()
         shoot("threads")
     }
 
     @Test
     fun settings() {
-        compose.runOnUiThread { vm.openSettings() }
+        compose.runOnUiThread { vm.nav.openSettings() }
         compose.waitForIdle()
         shoot("settings")
     }
 
     @Test
     fun freePatterns() {
-        compose.runOnUiThread { vm.openDemos() }
+        compose.runOnUiThread { vm.nav.openDemos() }
         compose.waitForIdle()
         shows("Little heart")
         shoot("free-patterns")

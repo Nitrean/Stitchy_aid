@@ -5,6 +5,10 @@ import io.github.nitrean.stitchyaid.core.model.GoalPeriod
 
 /** Progress over the weeks, from the daily totals saved with a project. */
 object History {
+    /** Today as a day number (days since 1 January 1970 in local time), the way the history counts days. */
+    fun today(now: Long = System.currentTimeMillis(), zone: java.util.TimeZone = java.util.TimeZone.getDefault()): Long =
+        Math.floorDiv(now + zone.getOffset(now), 86_400_000L)
+
     /**
      * Keeps today's total up to date, adding a new day when needed, and adds [addMinutes] of stitching
      * time to today. Every day is kept, so the history never resets.

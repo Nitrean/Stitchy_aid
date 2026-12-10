@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        viewModel.setForeground(true)
+        viewModel.stitching.setForeground(true)
         lifecycleScope.launch { updater.checkIfDue() }
     }
 
@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.setForeground(false)
+        viewModel.stitching.setForeground(false)
         viewModel.saveNow()
     }
 
@@ -77,6 +77,6 @@ class MainActivity : ComponentActivity() {
             }
             else -> null
         }
-        if (uri != null) viewModel.importFile(uri)
+        if (uri != null) viewModel.importing.importFile(uri)
     }
 }

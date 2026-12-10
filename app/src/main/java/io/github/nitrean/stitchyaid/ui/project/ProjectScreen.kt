@@ -58,6 +58,7 @@ import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
 import io.github.nitrean.stitchyaid.core.progress.History
+import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
@@ -90,36 +91,6 @@ import io.github.nitrean.stitchyaid.ui.home.ThinProgress
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import java.text.NumberFormat
 
-/** Everything about one pattern at a glance, worked out once per change. */
-private class ProjectFacts(p: Project) {
-    val tracker = ProgressTracker(p)
-    val total = tracker.totalStitches
-    val done = tracker.doneStitches
-    val percent = if (total == 0) 0 else (done * 100L / total).toInt()
-    val colours: List<ColorProgress> = tracker.colorProgress().filter { it.total > 0 }
-    val finishedColours = colours.count { it.isFinished }
-    val today = ProjectInfo.today()
-    val weeks = History.weekly(p.history, today, 8)
-    val thisWeek = weeks.last()
-    val streak = History.streak(p.history, today)
-    val days = History.daysStitched(p.history)
-    val periodDone = History.doneInPeriod(p.history, today, p.goalPeriod)
-    val goalStreak = History.goalStreak(p.history, today, p.dailyGoal, p.goalPeriod)
-    val parts = p.pattern.partials.size
-    val partsDone = tracker.donePartialCount
-    val lines = p.pattern.backstitches.size
-    val linesDone = tracker.doneBackstitchCount
-    val knots = p.pattern.knots.size
-    val knotsDone = tracker.doneKnotCount
-    val minutes = History.totalMinutes(p.history)
-    val minutesToday = History.minutesOn(p.history, today)
-    val perHour = History.stitchesPerHour(p.history)
-    val firstDay = History.firstDay(p.history)
-    val finishBy = History.estimatedFinish(p.history, today, total - done)
-    /** Every stitch of every kind ticked (rule D2). */
-    val finished = tracker.everythingDone
-}
-
 /**
  * The project page: how far along the pattern is, how many stitches, which colours are
  * finished and the progress over the weeks, with a big Continue stitching button.
@@ -127,16 +98,16 @@ private class ProjectFacts(p: Project) {
  */
 @Composable
 fun ProjectScreen(vm: AppViewModel, projectId: String) {
-    val p = vm.projects.first { it.id == projectId }
-    val facts = remember(p) { ProjectFacts(p) }
+    val p = vm.store.all.first { it.id == projectId }
+    val facts = remember(p) { ProjectSummary(p, History.today()) }
     var preview by remember { mutableStateOf(false) }
     var toBin by remember { mutableStateOf(false) }
 
     AppScaffold(
         title = p.pattern.title,
-        onBack = vm::back,
+        onBack = vm.nav::back,
         onHome = null,
-        actions = { TopBarButton("Threads", Icons.Outlined.Checklist, { vm.openLibrary(p.id) }) },
+        actions = { TopBarButton("Threads", Icons.Outlined.Checklist, { vm.nav.openLibrary(p.id) }) },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= Sizes.Expanded
@@ -174,7 +145,7 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
             text = "\"${p.pattern.title}\" and all your progress on it will be deleted for good. This can't be undone.",
             confirmText = "Delete",
             cancelText = "Keep it",
-            onConfirm = { toBin = false; vm.deletePattern(p.id) },
+            onConfirm = { toBin = false; vm.projectActions.deletePattern(p.id) },
             onCancel = { toBin = false },
         )
     }
@@ -182,18 +153,18 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
 
 /** The picture, the big Continue button, and the quieter actions. */
 @Composable
-private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPreview: () -> Unit, onBin: () -> Unit) {
+private fun Overview(vm: AppViewModel, p: Project, facts: ProjectSummary, onPreview: () -> Unit, onBin: () -> Unit) {
     Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show the pattern full screen", onClick = onPreview)) {
         PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 300.dp)
     }
     val finished = facts.finished
-    Button(onClick = { vm.openChart(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)) {
+    Button(onClick = { vm.stitching.open(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(34.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             when {
                 finished -> "Open the pattern"
-                facts.done == 0 -> "Start stitching"
+                facts.notStarted -> "Start stitching"
                 else -> "Continue stitching"
             },
             style = MaterialTheme.typography.titleLarge,
@@ -215,13 +186,13 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
                 Text("Delete", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
-        OutlinedButton(onClick = { vm.openEditor(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
+        OutlinedButton(onClick = { vm.editing.open(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
             Icon(Icons.Filled.Brush, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Fix or recolour", style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
         val context = androidx.compose.ui.platform.LocalContext.current
-        OutlinedButton(onClick = { vm.shareProject(context, p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
+        OutlinedButton(onClick = { vm.backups.shareProject(context, p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
             Icon(Icons.Filled.Share, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("Send to another phone or tablet", style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -235,7 +206,7 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
+private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectSummary) {
     val nf = NumberFormat.getIntegerInstance()
     val goal = p.dailyGoal
     val period = p.goalPeriod
@@ -250,7 +221,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
             for (pd in GoalPeriod.entries) {
                 FilterChip(
                     selected = period == pd,
-                    onClick = { vm.setGoalPeriod(p.id, pd) },
+                    onClick = { vm.projectActions.setGoalPeriod(p.id, pd) },
                     label = { Text(pd.label, style = MaterialTheme.typography.labelLarge) },
                     modifier = Modifier.heightIn(min = 56.dp),
                 )
@@ -264,7 +235,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
             onValueChange = { text ->
                 val digits = text.filter { it.isDigit() }.take(6)
                 typed = digits
-                vm.setDailyGoal(p.id, digits.toIntOrNull() ?: 0)
+                vm.projectActions.setDailyGoal(p.id, digits.toIntOrNull() ?: 0)
             },
             label = { Text("Stitches ${period.each}") },
             singleLine = true,
@@ -275,7 +246,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (step in listOf(-100, -10, 10, 100)) {
                 OutlinedButton(
-                    onClick = { vm.setDailyGoal(p.id, (goal + step).coerceAtLeast(0)) },
+                    onClick = { vm.projectActions.setDailyGoal(p.id, (goal + step).coerceAtLeast(0)) },
                     modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp),
                 ) {
@@ -287,14 +258,14 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
             for (n in listOf(25, 50, 100, 200, 500, 1000, 5000)) {
                 FilterChip(
                     selected = goal == n,
-                    onClick = { vm.setDailyGoal(p.id, n) },
+                    onClick = { vm.projectActions.setDailyGoal(p.id, n) },
                     label = { Text(nf.format(n), style = MaterialTheme.typography.labelLarge) },
                     modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
             if (goal > 0) {
                 FilterChip(
-                    selected = false, onClick = { vm.setDailyGoal(p.id, 0) },
+                    selected = false, onClick = { vm.projectActions.setDailyGoal(p.id, 0) },
                     label = { Text("No goal", style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
                     modifier = Modifier.heightIn(min = 56.dp),
@@ -307,7 +278,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
 /** Completion, counts, the weeks, and the colours. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
+private fun Figures(vm: AppViewModel, p: Project, facts: ProjectSummary) {
     val nf = NumberFormat.getIntegerInstance()
     Panel(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom) {
@@ -341,12 +312,12 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     Photos(vm, p)
     ThreadsShort(vm, p)
     FabricSize(p)
-    Fold("Numbers", Icons.Filled.Insights, value = "${nf.format(facts.days)} days stitched · ${nf.format(facts.streak)} in a row") {
+    Fold("Numbers", Icons.Filled.Insights, value = "${nf.format(facts.daysStitched)} days stitched · ${nf.format(facts.streak)} in a row") {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
         val m = Modifier.weight(1f).widthIn(min = 140.dp)
-        Figure("Colours finished", "${facts.finishedColours} of ${facts.colours.size}", m)
+        Figure("Colours finished", "${facts.coloursFinished} of ${facts.colours.size}", m)
         Figure("This week", nf.format(facts.thisWeek), m)
-        Figure("Days stitched", nf.format(facts.days), m)
+        Figure("Days stitched", nf.format(facts.daysStitched), m)
         Figure("Days in a row", nf.format(facts.streak), m)
         Figure("Last 8 weeks", nf.format(facts.weeks.sum()), m)
         Figure("Best week", nf.format(facts.weeks.maxOrNull() ?: 0), m)
@@ -354,7 +325,7 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     }
 
     // The weeks only mean something once there are a few days of stitching to show.
-    if (facts.days >= MIN_DAYS_FOR_WEEKS) {
+    if (facts.daysStitched >= MIN_DAYS_FOR_WEEKS) {
         Fold("Weeks", Icons.Filled.BarChart, value = "This week: ${nf.format(facts.thisWeek)}") { WeekBars(facts.weeks) }
     }
 
@@ -375,12 +346,13 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
 /** Time spent, stitches an hour, when it was started and when it should be (or was) finished. */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun TimeAndFinish(p: Project, facts: ProjectFacts) {
+private fun TimeAndFinish(p: Project, facts: ProjectSummary) {
     val nf = NumberFormat.getIntegerInstance()
     val finishedOn = p.finishedAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+    val finishBy = facts.finishBy?.let { java.time.LocalDate.ofEpochDay(it) }
     val summary = when {
         finishedOn != null -> "Finished ${dateText(finishedOn)}"
-        facts.finishBy != null -> "${hoursText(facts.minutes)} · should finish about ${dateText(java.time.LocalDate.ofEpochDay(facts.finishBy))}"
+        finishBy != null -> "${hoursText(facts.minutes)} · should finish about ${dateText(finishBy)}"
         else -> hoursText(facts.minutes)
     }
     Fold("Time", Icons.Filled.Timer, value = summary) {
@@ -392,7 +364,7 @@ private fun TimeAndFinish(p: Project, facts: ProjectFacts) {
             facts.firstDay?.let { Figure("Started", dateText(java.time.LocalDate.ofEpochDay(it)), m) }
             when {
                 finishedOn != null -> Figure("Finished", dateText(finishedOn), m)
-                facts.finishBy != null -> Figure("Finished about", dateText(java.time.LocalDate.ofEpochDay(facts.finishBy)), m)
+                finishBy != null -> Figure("Should finish about", dateText(finishBy), m)
             }
         }
         if (finishedOn == null && facts.finishBy == null) {
@@ -414,7 +386,7 @@ private fun dateText(d: java.time.LocalDate): String =
 
 /** A month at a time: every day with stitching is coloured, darker for more stitches. */
 @Composable
-private fun StitchingCalendar(p: Project, facts: ProjectFacts) {
+private fun StitchingCalendar(p: Project, facts: ProjectSummary) {
     var monthStart by remember(p.id) { mutableStateOf(java.time.LocalDate.ofEpochDay(facts.today).withDayOfMonth(1)) }
     val days = remember(p.history, monthStart) { History.month(p.history, monthStart.toEpochDay()) }
     val stitchedDays = days.count { it > 0 }
@@ -464,13 +436,13 @@ private fun StitchingCalendar(p: Project, facts: ProjectFacts) {
 /** A warning when the sewing box is short of a thread this pattern still needs. */
 @Composable
 private fun ThreadsShort(vm: AppViewModel, p: Project) {
-    val owned = vm.owned
+    val owned = vm.threads.owned
     // Only for people who keep their sewing box in Threads: with nothing entered there, every
     // thread would show as short, which says nothing.
     if (owned.isEmpty()) return
     val short = remember(p, owned) { io.github.nitrean.stitchyaid.core.threads.ThreadUsage.library(listOf(p), owned).filter { it.projects.isNotEmpty() && it.missing > 0 } }
     if (short.isEmpty()) return
-    Panel(modifier = Modifier.fillMaxWidth(), onClick = { vm.openLibrary(p.id) }, color = MaterialTheme.colorScheme.errorContainer) {
+    Panel(modifier = Modifier.fillMaxWidth(), onClick = { vm.nav.openLibrary(p.id) }, color = MaterialTheme.colorScheme.errorContainer) {
         Text("Short of ${short.size} ${if (short.size == 1) "thread" else "threads"}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
         Text(
             short.take(6).joinToString(", ") { "${it.thread.label} × ${it.missing}" } + if (short.size > 6) "…" else "",
@@ -497,7 +469,7 @@ private fun FabricSize(p: Project) {
         Text("Fabric to cut $fabricText", style = MaterialTheme.typography.titleMedium)
         Text("Count", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (n in listOf(11, 14, 16, 18, 22, 25, 28, 32, 36)) FilterChip(
+            for (n in io.github.nitrean.stitchyaid.core.threads.FabricCalculator.COUNTS) FilterChip(
                 selected = count == n, onClick = { count = n },
                 label = { Text("$n", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp),
             )
@@ -521,13 +493,13 @@ private fun FabricSize(p: Project) {
 /** Progress photos: take one or pick one, see them all, newest first. */
 @Composable
 private fun Photos(vm: AppViewModel, p: Project) {
-    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> vm.progressPhotoTaken(ok) }
-    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) vm.addProgressPhotos(p.id, uris) }
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> vm.projectActions.progressPhotoTaken(ok) }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) vm.projectActions.addProgressPhotos(p.id, uris) }
     var shown by remember { mutableStateOf<io.github.nitrean.stitchyaid.core.model.ProgressPhoto?>(null) }
     Fold("Photos", Icons.Filled.PhotoLibrary, value = if (p.photos.isEmpty()) "None yet" else "${p.photos.size}") {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
-                onClick = { try { camera.launch(vm.newProgressPhotoUri(p.id)) } catch (e: android.content.ActivityNotFoundException) { vm.noCamera() } },
+                onClick = { try { camera.launch(vm.projectActions.newProgressPhotoUri(p.id)) } catch (e: android.content.ActivityNotFoundException) { vm.importing.noCamera() } },
                 modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget),
             ) {
                 Icon(Icons.Filled.PhotoCamera, contentDescription = null)
@@ -548,7 +520,7 @@ private fun Photos(vm: AppViewModel, p: Project) {
         }
     }
     shown?.let { ph ->
-        PhotoViewer(vm, p.id, ph, onDelete = { vm.deletePhoto(p.id, ph); shown = null }) { shown = null }
+        PhotoViewer(vm, p.id, ph, onDelete = { vm.projectActions.deletePhoto(p.id, ph); shown = null }) { shown = null }
     }
 }
 

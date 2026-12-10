@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.threads.LibraryLine
 import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.Notice
+import io.github.nitrean.stitchyaid.ui.app.Notice
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
@@ -62,10 +62,10 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     var projectId by rememberSaveable { mutableStateOf(startProjectId) }
     var filter by rememberSaveable { mutableStateOf("all") }
     var adding by remember { mutableStateOf(false) }
-    val projects = vm.active
+    val projects = vm.store.active
     val selected = projects.firstOrNull { it.id == projectId }
-    val needed = vm.needed
-    val owned = vm.owned
+    val needed = vm.threads.needed
+    val owned = vm.threads.owned
     val lines = remember(projects, selected, owned) {
         val all = ThreadUsage.library(if (selected != null) listOf(selected) else projects, owned)
         if (selected != null) all.filter { it.projects.isNotEmpty() } else all
@@ -79,7 +79,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     val toBuy = lines.filter { it.key in needed || (it.projects.isNotEmpty() && it.missing > 0) }
     val clipboard = LocalClipboardManager.current
 
-    AppScaffold(title = "Threads", onBack = vm::back, onHome = null) {
+    AppScaffold(title = "Threads", onBack = vm.nav::back, onHome = null) {
         LazyColumn(
             contentPadding = PaddingValues(Sizes.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -102,7 +102,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                     BigChip("Ticked (${lines.count { it.key in needed }})", filter == "need") { filter = "need" }
                     LabelButton("Copy list", Icons.Filled.ContentCopy, {
                         clipboard.setText(AnnotatedString(shoppingList(toBuy)))
-                        vm.notice = Notice("Copied", "Paste it into a note or message.")
+                        vm.messages.notice = Notice("Copied", "Paste it into a note or message.")
                     }, outlined = true, enabled = toBuy.isNotEmpty())
                     LabelButton("Add a thread I have", Icons.Filled.Add, { adding = true }, outlined = true)
                 }
@@ -132,8 +132,8 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
             items(shown, key = { it.key }) { line ->
                 ThreadRow(
                     line, ticked = line.key in needed, showProjects = selected == null,
-                    onToggle = { vm.toggleNeeded(line.key) },
-                    onOwned = { n -> vm.setOwned(line.key, n) },
+                    onToggle = { vm.threads.toggleNeeded(line.key) },
+                    onOwned = { n -> vm.threads.setOwned(line.key, n) },
                 )
             }
         }
@@ -141,7 +141,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     if (adding) {
         io.github.nitrean.stitchyaid.ui.edit.ThreadPicker("Add a thread I have", onPick = { t ->
             val key = ThreadUsage.key(t)
-            vm.setOwned(key, (owned[key] ?: 0) + 1)
+            vm.threads.setOwned(key, (owned[key] ?: 0) + 1)
             adding = false
         }) { adding = false }
     }

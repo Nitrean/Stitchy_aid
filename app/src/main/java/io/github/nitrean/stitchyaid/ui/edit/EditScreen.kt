@@ -61,8 +61,8 @@ import io.github.nitrean.stitchyaid.core.edit.PatternEditor
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
 import io.github.nitrean.stitchyaid.core.threads.ThreadCatalog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.EditSession
-import io.github.nitrean.stitchyaid.ui.EditTool
+import io.github.nitrean.stitchyaid.ui.edit.EditSession
+
 import io.github.nitrean.stitchyaid.ui.chart.ChartCanvas
 import io.github.nitrean.stitchyaid.ui.chart.ChartViewport
 import io.github.nitrean.stitchyaid.ui.chart.ControlButton
@@ -79,7 +79,7 @@ import io.github.nitrean.stitchyaid.ui.common.LabelButton
  */
 @Composable
 fun EditScreen(vm: AppViewModel, session: EditSession) {
-    AppScaffold(title = "Fix or recolour", onBack = vm::back, onHome = null) {
+    AppScaffold(title = "Fix or recolour", onBack = vm.nav::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= Sizes.Medium
             val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
@@ -111,7 +111,7 @@ fun EditScreen(vm: AppViewModel, session: EditSession) {
             title = what.first, text = what.second + " Undo takes it back.",
             confirmText = if (tool == EditTool.REMOVE_ROW || tool == EditTool.REMOVE_COLUMN) "Remove" else "Add",
             cancelText = "Cancel",
-            onConfirm = vm::editConfirm,
+            onConfirm = vm.editing::confirm,
             onCancel = { session.confirm = null },
         )
     }
@@ -128,12 +128,12 @@ private fun EditChart(vm: AppViewModel, session: EditSession, modifier: Modifier
         Box(modifier) {
             ChartCanvas(
                 chart, viewport,
-                onTap = { x, y, _ -> vm.editTap(x, y) },
+                onTap = { x, y, _ -> vm.editing.tap(x, y) },
                 onViewChanged = {},
                 onRotate = {},
                 modifier = Modifier.fillMaxSize(),
                 swipe = session.tool == EditTool.PAINT || session.tool == EditTool.ERASE,
-                onSwipe = vm::editSwipe,
+                onSwipe = vm.editing::swipe,
                 showRecent = false,
             )
             androidx.compose.material3.Surface(
@@ -170,7 +170,7 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
     var adding by remember { mutableStateOf(false) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm::editUndo, enabled = session.canUndo, modifier = Modifier.weight(1.3f).heightIn(min = 64.dp)) {
+            Button(onClick = vm.editing::undo, enabled = session.canUndo, modifier = Modifier.weight(1.3f).heightIn(min = 64.dp)) {
                 Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Undo", style = MaterialTheme.typography.titleMedium)
@@ -223,8 +223,8 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
         Fold("Mirror", Icons.Filled.Flip, value = "Left to right, or upside down") {
             Text("For the other half of a mirrored design. Your progress turns with it.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelButton("Left ↔ right", null, { vm.editChange { pr, now -> PatternEditor.mirror(pr, leftRight = true, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
-                LabelButton("Upside down", null, { vm.editChange { pr, now -> PatternEditor.mirror(pr, leftRight = false, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
+                LabelButton("Left ↔ right", null, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = true, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
+                LabelButton("Upside down", null, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = false, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
             }
         }
         Fold("Pattern", Icons.Filled.Info, value = "${p.title} · ${p.fabricCount}-count") {
@@ -233,13 +233,13 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
                 value = title, onValueChange = { title = it.take(80) }, label = { Text("Name") }, singleLine = true,
                 textStyle = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
             )
-            LabelButton("Save the name", null, { vm.editChange { pr, now -> PatternEditor.rename(pr, title, now) } }, outlined = true, enabled = title.isNotBlank() && title != p.title)
+            LabelButton("Save the name", null, { vm.editing.change { pr, now -> PatternEditor.rename(pr, title, now) } }, outlined = true, enabled = title.isNotBlank() && title != p.title)
             Text("Fabric count", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in listOf(11, 14, 16, 18, 20, 22, 25, 28, 32)) {
+                for (n in io.github.nitrean.stitchyaid.core.threads.FabricCalculator.COUNTS) {
                     FilterChip(
                         selected = p.fabricCount == n,
-                        onClick = { vm.editChange { pr, now -> PatternEditor.setFabricCount(pr, n, now) } },
+                        onClick = { vm.editing.change { pr, now -> PatternEditor.setFabricCount(pr, n, now) } },
                         label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
                         modifier = Modifier.heightIn(min = 56.dp),
                     )
@@ -248,7 +248,7 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
         }
     }
     if (changing in p.palette.indices) ColourDialog(vm, session, changing) { changing = -1 }
-    if (adding) ThreadPicker("Add a colour", onPick = { t -> vm.editChange { pr, now -> PatternEditor.addColour(pr, t, now) }; adding = false; session.colour = session.project.pattern.palette.lastIndex; session.tool = EditTool.PAINT }) { adding = false }
+    if (adding) ThreadPicker("Add a colour", onPick = { t -> vm.editing.change { pr, now -> PatternEditor.addColour(pr, t, now) }; adding = false; session.colour = session.project.pattern.palette.lastIndex; session.tool = EditTool.PAINT }) { adding = false }
 }
 
 /** Change one colour: another thread, another symbol, strands, or merge it into a colour it really is. */
@@ -273,7 +273,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = symbol, onValueChange = { symbol = it.take(2) }, singleLine = true, textStyle = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(110.dp))
                     OutlinedButton(
-                        onClick = { vm.editChange { pr, now -> PatternEditor.setSymbol(pr, index, symbol, now) } },
+                        onClick = { vm.editing.change { pr, now -> PatternEditor.setSymbol(pr, index, symbol, now) } },
                         enabled = symbol.isNotBlank() && symbol != e.symbol,
                         modifier = Modifier.heightIn(min = 56.dp),
                     ) { Text("Use this symbol", style = MaterialTheme.typography.labelLarge) }
@@ -282,7 +282,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (n in 1..6) FilterChip(
                         selected = e.strands == n,
-                        onClick = { vm.editChange { pr, now -> PatternEditor.setStrands(pr, index, n, now) } },
+                        onClick = { vm.editing.change { pr, now -> PatternEditor.setStrands(pr, index, n, now) } },
                         label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
                         modifier = Modifier.heightIn(min = 56.dp),
                     )
@@ -305,7 +305,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
             }
         }
     }
-    if (picking) ThreadPicker("Use another thread", onPick = { t -> vm.editChange { pr, now -> PatternEditor.recolour(pr, index, t, now) }; picking = false }) { picking = false }
+    if (picking) ThreadPicker("Use another thread", onPick = { t -> vm.editing.change { pr, now -> PatternEditor.recolour(pr, index, t, now) }; picking = false }) { picking = false }
     if (mergeInto >= 0) {
         val o = p.palette.getOrNull(mergeInto)
         if (o != null) ConfirmDialog(
@@ -313,7 +313,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
             text = "Every ${e.thread.label} stitch becomes ${o.thread.label} (${o.symbol}), and ${e.thread.label} leaves the key. Your progress stays. Undo takes it back.",
             confirmText = "Merge",
             cancelText = "Cancel",
-            onConfirm = { val target = mergeInto; mergeInto = -1; onClose(); vm.editChange { pr, now -> PatternEditor.merge(pr, index, target, now) } },
+            onConfirm = { val target = mergeInto; mergeInto = -1; onClose(); vm.editing.change { pr, now -> PatternEditor.merge(pr, index, target, now) } },
             onCancel = { mergeInto = -1 },
         )
     }

@@ -76,11 +76,11 @@ fun SettingsScreen(vm: AppViewModel) {
     val s = vm.settings
     val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument(io.github.nitrean.stitchyaid.core.io.Backup.MIME),
-    ) { uri -> if (uri != null) vm.writeBackup(uri) }
+    ) { uri -> if (uri != null) vm.backups.writeBackup(uri) }
     val openBackup = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) vm.importFile(uri) }
-    AppScaffold(title = "Settings", onBack = vm::back, onHome = null) {
+    ) { uri -> if (uri != null) vm.importing.importFile(uri) }
+    AppScaffold(title = "Settings", onBack = vm.nav::back, onHome = null) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -125,11 +125,11 @@ fun SettingsScreen(vm: AppViewModel) {
                         "One file with every pattern, your progress, time, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there. Opening it again later brings the newer progress across.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backupName()) }, outlined = false, modifier = Modifier.fillMaxWidth())
+                    LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backups.backupName()) }, outlined = false, modifier = Modifier.fillMaxWidth())
                     LabelButton("Open a backup", Icons.Filled.FolderOpen, { openBackup.launch(arrayOf("*/*")) }, outlined = true, modifier = Modifier.fillMaxWidth())
                 }
                 Fold("Free patterns", Icons.Outlined.Spa) {
-                    LabelButton("Open free patterns", Icons.Outlined.Spa, vm::openDemos, outlined = true)
+                    LabelButton("Open free patterns", Icons.Outlined.Spa, vm.nav::openDemos, outlined = true)
                 }
                 UpdatePanel()
                 Fold("About", Icons.Filled.Info) {

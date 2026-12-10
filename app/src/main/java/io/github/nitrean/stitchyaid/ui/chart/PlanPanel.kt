@@ -46,7 +46,7 @@ import io.github.nitrean.stitchyaid.core.plan.PlanStep
 import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.ChartSession
+import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 
 /** "Now" card: the current step of the stitching plan, with Show me, Later and the full plan. */
 @Composable
@@ -67,7 +67,7 @@ fun PlanCard(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, o
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
-                PlanButton("Cancel", null, Modifier.fillMaxWidth()) { vm.cancelChartTool() }
+                PlanButton("Cancel", null, Modifier.fillMaxWidth()) { vm.stitching.cancelTool() }
                 return@Column
             }
             if (step == null) {
@@ -98,7 +98,7 @@ fun PlanCard(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, o
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (step != null) {
                     PlanButton("Show me", Icons.Filled.CenterFocusStrong, Modifier.weight(1f)) { showStep(session, step, viewport, onViewChanged) }
-                    PlanButton("Later", Icons.Filled.SkipNext, Modifier.weight(1f)) { vm.skipStep(step.key) }
+                    PlanButton("Later", Icons.Filled.SkipNext, Modifier.weight(1f)) { vm.stitching.skipStep(step.key) }
                 }
                 PlanButton("Plan", Icons.AutoMirrored.Filled.FormatListBulleted, Modifier.weight(1f), onOpenPlan)
             }
@@ -147,7 +147,7 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                         FilterChip(
                             selected = s.strategy == st,
                             onClick = {
-                                vm.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
+                                vm.stitching.updatePlan(s.copy(strategy = st, focus = null, skipped = emptyList(), confirmed = true))
                                 vm.settings.changeDefaultStrategy(st)
                                 close()
                             },
@@ -170,7 +170,7 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
                                             session.pickingStart = true
                                             onDismiss()
                                         } else {
-                                            vm.updatePlan(s.copy(start = sp, focus = null, confirmed = true))
+                                            vm.stitching.updatePlan(s.copy(start = sp, focus = null, confirmed = true))
                                             close()
                                         }
                                     },
@@ -185,11 +185,11 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
             item {
                 Fold("Working area", Icons.Filled.CropFree, value = if (s.hasArea) "Marked" else "Whole pattern") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { onDismiss(); vm.startAreaSelection() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                        FilledTonalButton(onClick = { onDismiss(); vm.stitching.startAreaSelection() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                             Text(if (s.hasArea) "New area" else "Mark area", maxLines = 1)
                         }
                         if (s.hasArea) {
-                            FilledTonalButton(onClick = vm::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                            FilledTonalButton(onClick = vm.stitching::clearArea, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                                 Text("Whole pattern", maxLines = 1)
                             }
                         }
@@ -206,7 +206,7 @@ fun PlanSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, 
             item { Text("Steps (${session.plan.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
             itemsIndexed(session.plan.take(300), key = { _, st -> st.key }) { i, st ->
                 PlanRow(session, i, st, skipped = st.key in s.skipped) {
-                    vm.focusStep(st.key)
+                    vm.stitching.focusStep(st.key)
                     showStep(session, st, viewport, onViewChanged)
                     onDismiss()
                 }

@@ -51,13 +51,28 @@ and shows the result.
 | `threads` | DMC catalogue, skeins per colour (`ThreadUsage`, `SkeinCalculator`), fabric size (`FabricCalculator`). |
 | `demo` | The free patterns that ship with the app (original designs). |
 
-### App packages
+### App packages and layers
 
-| Package | Job |
-|---|---|
-| `data` | `ProjectRepository` (one JSON file per project, atomic writes), `PhotoStore`, `AppSettings` and `ThreadInventory` (SharedPreferences), `ImageLoader`, `PdfVector`, `PdfText`. |
-| `ui` | `AppViewModel` (the app's state, navigation and every action), `ChartSession` / `EditSession` (an open Stitcher or editor), one package per screen, `common` (shared components), `theme`. |
-| `update` | Self-update from GitHub Releases. |
+The app is layered. Each layer only calls the one below it; nothing calls upwards.
+
+| Layer | Package | What lives there |
+|---|---|---|
+| Screens | `ui/<feature>/…Screen.kt`, `ui/common`, `ui/theme` | Compose only: draw state, turn taps into one controller call. No rules, no storage, no maths. |
+| Controllers | `ui/<feature>/…Controller.kt`, `ui/project/ProjectActions.kt`, `ui/app/Backups.kt` | One per feature. Holds that feature's screen state (`ChartSession`, `EditSession`, `ScanSession`) and its actions. Calls `core` for every rule and `ProjectStore` for every change. |
+| App services | `ui/app` | `Navigator` (back stack, last screen), `Messages` (notices, busy text), `DeviceFiles` (picked files, camera photos), `AppServices` (the bundle every controller gets). |
+| Composition root | `ui/AppViewModel.kt` | Makes the services and controllers once, wires "a screen was left" to its owner, reopens the last screen. No feature logic. |
+| Data | `data` | `ProjectStore` (the in-memory list, saves in order), `ProjectRepository` (one JSON file per project, atomic writes), `PhotoStore`, `AppSettings`, `ThreadInventory`, PDF and picture access. |
+| Rules | `core` | Everything that decides what is true (rule M1). |
+| Update | `update` | Self-update from GitHub Releases. |
+
+**Rule A1 (one owner).** Each piece of state has one owner: projects → `ProjectStore`; the
+screen stack → `Navigator`; the open chart → `StitchingController`; the open editor →
+`EditController`; the scanner → `ImportController`; threads owned → `ThreadsController`;
+notices → `Messages`. Anything else reads it from there.
+
+**Rule A2 (one figure, one place).** A number shown in more than one place is worked out in one
+`core` function: progress figures in `ProjectSummary`, skeins in `SkeinCalculator.skeins`,
+fabric counts in `FabricCalculator.COUNTS`, "today" in `History.today`.
 
 ## 3. The data model
 
@@ -91,12 +106,15 @@ does have is ticked.
 
 ## 4. State, saving and the one source of truth
 
-* `ProjectRepository` is the only store of projects; `AppViewModel.projects` is the in-memory copy.
+* `ProjectRepository` is the only store of projects on the device; `ProjectStore.all` is the
+  in-memory copy, and the only one screens read.
 * While a pattern is open in the Stitcher, `ChartSession` holds the working copy and its
   `ProgressTracker`. While it is open in Fix or recolour, `EditSession` holds it.
 
-**Rule S1 (one path for changes).** Every change to a project goes through the view model,
-which updates `projects` **and** the open session together and schedules a save. Screens never
+**Rule S1 (one path for changes).** Every change to a project goes through `ProjectStore.put`
+(or `update`), which updates the list and saves; saves are written one after another in the
+order asked, so an older copy can never land last. A change to the pattern open in the Stitcher
+goes through `StitchingController.changeOpenProject`, so the open copy and the list stay the same. Screens never
 write to the repository or keep their own copy of a project.
 
 **Rule S2 (no Save button).** Changes save by themselves: stitching a moment after the last
@@ -114,7 +132,7 @@ lives in the view model, so a fold just redraws.
 
 ## 5. Flows
 
-**Opening a file.** `MainActivity` (open with / share to) or Add new → `AppViewModel.importFile`
+**Opening a file.** `MainActivity` (open with / share to) or Add new → `ImportController.importFile`
 → `PatternImporter.import` decides from the **bytes** (the name is only a fallback):
 pattern file → new project; backup → merge; PDF → read the drawing exactly (`PdfChartReader`),
 check it against a picture of each page, else the scanner; picture → the scanner.
@@ -128,6 +146,31 @@ itself after 20 minutes without a touch; whole minutes go into the history.
 
 **Fix or recolour.** Each tool calls one `PatternEditor` function; the result is saved at once
 and the previous project goes on the Undo stack.
+
+## 5a. Feature map
+
+Every feature, where its truth lives, who acts on it, and where it is shown and tested.
+
+| Feature | Truth (`core`) | Acts (`app`) | Shown on | Tested by |
+|---|---|---|---|---|
+| Open a pattern file | `io.PatternImporter`, `FormatDetector`, readers | `ImportController.importFile` | Add new, open-with | `CoreTest`, `PcStitchTest`, … |
+| Read a designer PDF | `pdf.PdfChartReader` | `ImportController` | Add new | `PdfChartTest` |
+| Scan a picture | `scan.*`, `image.*` | `ImportController` + `ScanSession` | Scanner | `ScannerTest` |
+| Free patterns | `demo.DemoPatterns` | `ImportController.addDemo` | Free patterns | `ScreenTest.freePatterns` |
+| Mark stitches | `progress.StitchHits`, `ProgressTracker` | `StitchingController.tap/swipeCells/undo` | Stitcher | `TrackingTest`, `ScreenTest.marking` |
+| Progress figures | `progress.ProjectSummary` (D2) | — | Home, project page, Stitcher | `ArchitectureRulesTest` |
+| Well done / colour done | `progress.Milestones` | `StitchingController` | Stitcher | `ArchitectureRulesTest` |
+| Stitching plan, areas, parking | `plan.StitchPlanner`, `Parking` | `StitchingController` | Stitcher plan panel | `PlannerTest` |
+| Timer, history, goals, streaks | `progress.History` | `StitchingController.saveNow`, `ProjectActions.setDailyGoal` | Project page, Stitcher | `NewFeaturesTest`, `ArchitectureRulesTest` |
+| Notes on squares | `model.ChartNote` | `StitchingController.saveNote` | Stitcher | `ScreenTest` |
+| Progress photos | `model.ProgressPhoto` | `ProjectActions` + `PhotoStore` | Project page | — |
+| Fix or recolour | `edit.PatternEditor` (D1) | `EditController` | Fix or recolour | `EditorTest`, `ArchitectureRulesTest` |
+| Threads and skeins | `threads.ThreadUsage`, `SkeinCalculator` | `ThreadsController` | Threads, Stitcher colour list | `ArchitectureRulesTest` |
+| Fabric size | `threads.FabricCalculator` | — | Project page, Fix or recolour | `CoreTest` |
+| Backup and share | `io.Backup` (newer wins) | `Backups` | Settings, project page | `CoreTest` |
+| Settings | — | `AppSettings` | Settings | `ScreenTest.settings` |
+| Reopen where I was | — | `Navigator.lastScreen`, `AppViewModel` | — | — |
+| Self-update | — | `update.AppUpdater` | Home banner | — |
 
 ## 6. Screens and layout
 
@@ -212,11 +255,10 @@ Reviewed before any code was changed. What holds up, what doesn't, and what was 
   foldable that is opened and closed all day.
 
 **Weak spots, and what to do about them.**
-1. **`AppViewModel` does too much** (navigation, importing, scanning, stitching, editing,
+1. **`AppViewModel` did too much** (navigation, importing, scanning, stitching, editing,
    photos, backups: about 1,200 lines). It works, but rules that belong in `core` have crept in
    (for example when to cheer and what counts as finished). *Decision:* move those rules into
-   `core` now (rule M1); splitting the view model itself is left for later, because it can't be
-   tried on a device here and the risk outweighs the gain.
+   `core` now (rule M1); splitting the view model itself was left for later. *Done in pass 1 below.*
 2. **"Done" was ambiguous.** Without rule D2 the code mixed "all full stitches" and
    "everything": the celebration came before the backstitch was done, and a backstitch-only
    pattern could never finish. *Decision:* rule D2 as written above.
@@ -230,3 +272,19 @@ Reviewed before any code was changed. What holds up, what doesn't, and what was 
    perfectly (fonts and shadows differ a little), so the pictures are for spotting layout
    problems, not pixel comparisons.
 7. **Version name drifted** (the app said 1.1, the README 1.9). Rule in section 9.
+
+## 11. Pass 1: single sources of truth and layers
+
+What was found, and what changed.
+
+| Found | Changed to |
+|---|---|
+| Progress figures worked out in four places (`ProjectInfo`, the project page, Home, the Stitcher), with small differences | `core.progress.ProjectSummary`, used by all three screens (rule A2) |
+| Home counted a pattern as finished when the full stitches were done, ignoring backstitch (rule D2) | `ProjectSummary.finished`, the same everywhere |
+| Two skein formulas: the Stitcher's colour list and the Threads screen could disagree | One formula, `SkeinCalculator.skeins`; the Stitcher shows `ThreadUsage`'s figures, worked out with the plan |
+| Two lists of fabric counts (editor and fabric size) | `FabricCalculator.COUNTS` |
+| "Today" worked out in the app layer | `History.today` in `core`, tested across time zones |
+| Dead code (`ProjectInfo.percentDone`, `SkeinCalculator.finishedSizeCm`) | Removed |
+| One 1,200-line view model owning navigation, importing, scanning, stitching, editing, photos, backups and threads | `Navigator`, `Messages`, `DeviceFiles`, `ProjectStore` and one controller per feature; `AppViewModel` only wires them (section 2) |
+| Camera photos and picked files read in two copies of the same code | `DeviceFiles` |
+| Saves launched independently could land out of order (an older copy last) | `ProjectStore` writes in order |

@@ -16,6 +16,9 @@ import io.github.nitrean.stitchyaid.core.progress.CellSet
 import io.github.nitrean.stitchyaid.core.progress.History
 import io.github.nitrean.stitchyaid.core.progress.Milestones
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
+import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
+import io.github.nitrean.stitchyaid.core.threads.SkeinCalculator
+import io.github.nitrean.stitchyaid.core.threads.FabricCalculator
 import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -119,6 +122,55 @@ class ArchitectureRulesTest {
         assertEquals(3, History.streak(h, 12))
         assertEquals(3, History.streak(h, 13), "nothing yet today: the run up to yesterday still counts")
         assertEquals(0, History.streak(h, 14), "a whole day missed ends the run")
+    }
+
+    // ---- Single sources of truth (pass 1) ----------------------------------------------
+
+    @Test fun summaryFinishedFollowsRuleD2() {
+        val p = Pattern("Lines", 3, 3, listOf(black), IntArray(9) { Pattern.EMPTY },
+            backstitches = listOf(Backstitch(0f, 0f, 3f, 0f, 0)))
+        val project = PatternImporter.newProject(p, 0L)
+        assertTrue(ProjectSummary(project, 0).notStarted)
+        assertFalse(ProjectSummary(project, 0).finished)
+        val t = ProgressTracker(project)
+        t.toggleBackstitch(0)
+        val after = ProjectSummary(t.writeTo(project, 1L), 0)
+        assertTrue(after.finished, "Home, the project page and the Stitcher all call this finished")
+        assertFalse(after.notStarted)
+        assertEquals(1, after.linesDone)
+    }
+
+    @Test fun summaryFollowsAnOpenTracker() {
+        val project = PatternImporter.newProject(DemoPatterns.ALL.first().pattern, 0L)
+        val t = ProgressTracker(project)
+        val first = project.pattern.cells.indexOfFirst { it >= 0 }
+        t.toggle(first)
+        val s = ProjectSummary(project, 5, t, doneAtStart = 0)
+        assertEquals(1, s.done)
+        assertEquals(s.total - 1, s.left)
+        assertEquals(1, s.doneToday, "no history yet: today counts from when the Stitcher was opened")
+    }
+
+    @Test fun oneSkeinFormulaEverywhere() {
+        val project = halfDone(DemoPatterns.ALL.first().id)
+        val count = project.pattern.fabricCount
+        for (need in ThreadUsage.forProject(project)) {
+            val strands = project.pattern.palette[need.color].strands
+            assertEquals(SkeinCalculator.skeins(need.stitches, need.backstitchCells, count, strands), need.skeins, "colour ${need.color}")
+        }
+    }
+
+    @Test fun fabricCountsAreOneList() {
+        assertTrue(14 in FabricCalculator.COUNTS && 18 in FabricCalculator.COUNTS)
+        assertEquals(FabricCalculator.COUNTS.sorted(), FabricCalculator.COUNTS)
+    }
+
+    @Test fun todayIsTheLocalDay() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val ahead = java.util.TimeZone.getTimeZone("GMT+10")
+        val lateEvening = 86_400_000L * 100 + 20 * 3_600_000L
+        assertEquals(100, History.today(lateEvening, utc))
+        assertEquals(101, History.today(lateEvening, ahead), "past midnight where the stitcher lives")
     }
 
     // ---- Rule D1: edits keep the data consistent ------------------------------------------
