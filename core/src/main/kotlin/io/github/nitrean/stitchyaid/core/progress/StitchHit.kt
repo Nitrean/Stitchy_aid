@@ -43,6 +43,15 @@ enum class StitchFilter(val label: String) {
 
         fun shows(types: Set<StitchFilter>, kind: StitchKind, part: PartialKind? = null): Boolean = typeOf(kind, part) in types
 
+        /** The stitch types [p] actually has, in a fixed order. */
+        fun presentIn(p: Pattern): List<StitchFilter> = buildList {
+            if (p.cells.any { it >= 0 }) add(FULL)
+            if (p.partials.any { HALF.allows(StitchKind.PARTIAL, it.kind) }) add(HALF)
+            if (p.partials.any { QUARTER.allows(StitchKind.PARTIAL, it.kind) }) add(QUARTER)
+            if (p.backstitches.isNotEmpty()) add(BACKSTITCH)
+            if (p.knots.isNotEmpty()) add(KNOT)
+        }
+
         fun shows(types: Set<StitchFilter>, p: Pattern, hit: StitchHit): Boolean =
             shows(types, hit.kind, if (hit.kind == StitchKind.PARTIAL) p.partials[hit.index].kind else null)
     }

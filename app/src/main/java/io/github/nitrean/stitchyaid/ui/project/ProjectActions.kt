@@ -1,13 +1,16 @@
 package io.github.nitrean.stitchyaid.ui.project
 
 import android.net.Uri
+import io.github.nitrean.stitchyaid.core.model.GoalPeriod
+import io.github.nitrean.stitchyaid.core.model.ProgressPhoto
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.ui.app.AppServices
 import io.github.nitrean.stitchyaid.ui.app.Notice
+import io.github.nitrean.stitchyaid.ui.chart.StitchingController
 import kotlinx.coroutines.launch
 
 /** What can be done to a pattern from its page: its goal, progress photos, and deleting it. */
-class ProjectActions(private val s: AppServices, private val stitching: io.github.nitrean.stitchyaid.ui.chart.StitchingController) {
+class ProjectActions(private val s: AppServices, private val stitching: StitchingController) {
     private val app get() = s.app
     private val scope get() = s.scope
     private val store get() = s.store
@@ -23,7 +26,7 @@ class ProjectActions(private val s: AppServices, private val stitching: io.githu
     }
 
     /** Whether the goal counts per day, per week or per month. */
-    fun setGoalPeriod(id: String, period: io.github.nitrean.stitchyaid.core.model.GoalPeriod) {
+    fun setGoalPeriod(id: String, period: GoalPeriod) {
         changeProject(id) { it.copy(goalPeriod = period, updatedAt = System.currentTimeMillis()) }
     }
 
@@ -73,13 +76,13 @@ class ProjectActions(private val s: AppServices, private val stitching: io.githu
                 messages.notice = Notice("Couldn't read the photo", "This picture could not be read. Try a JPG or PNG picture.")
                 return
             }
-            changeProject(projectId) { it.copy(photos = it.photos + io.github.nitrean.stitchyaid.core.model.ProgressPhoto(name, now), updatedAt = now) }
+            changeProject(projectId) { it.copy(photos = it.photos + ProgressPhoto(name, now), updatedAt = now) }
         } finally {
             messages.busyText = null
         }
     }
 
-    fun deletePhoto(projectId: String, photo: io.github.nitrean.stitchyaid.core.model.ProgressPhoto) {
+    fun deletePhoto(projectId: String, photo: ProgressPhoto) {
         scope.launch { photos.delete(projectId, photo.file) }
         changeProject(projectId) { it.copy(photos = it.photos.filterNot { p -> p.file == photo.file }, updatedAt = System.currentTimeMillis()) }
     }

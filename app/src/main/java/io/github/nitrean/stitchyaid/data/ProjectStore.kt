@@ -6,10 +6,10 @@ import androidx.compose.runtime.setValue
 import io.github.nitrean.stitchyaid.core.model.Project
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The one source of truth for projects in memory (docs/ARCHITECTURE.md, rule S1): the list the

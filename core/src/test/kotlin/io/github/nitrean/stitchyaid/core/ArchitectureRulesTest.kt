@@ -19,6 +19,8 @@ import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import io.github.nitrean.stitchyaid.core.threads.SkeinCalculator
 import io.github.nitrean.stitchyaid.core.threads.FabricCalculator
+import io.github.nitrean.stitchyaid.core.threads.ThreadCatalog
+import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -171,6 +173,38 @@ class ArchitectureRulesTest {
         val lateEvening = 86_400_000L * 100 + 20 * 3_600_000L
         assertEquals(100, History.today(lateEvening, utc))
         assertEquals(101, History.today(lateEvening, ahead), "past midnight where the stitcher lives")
+    }
+
+    // ---- Pass 2: rules moved out of the screens ------------------------------------------
+
+    @Test fun shortOnlyWhenTheSewingBoxIsKept() {
+        val project = PatternImporter.newProject(DemoPatterns.ALL.first().pattern, 0L)
+        val none = ThreadUsage.library(listOf(project), emptyMap())
+        assertTrue(none.none { it.short }, "nothing entered in the box: nothing is called short")
+        assertTrue(ThreadUsage.toBuy(none, emptySet()).isEmpty())
+        val some = ThreadUsage.library(listOf(project), mapOf("DMC|BLANC" to 1))
+        assertTrue(some.any { it.short })
+        assertEquals(some.filter { it.short }.map { it.key }, ThreadUsage.toBuy(some, emptySet()).map { it.key })
+        val ticked = some.first().key
+        assertTrue(ThreadUsage.toBuy(some, setOf(ticked)).any { it.key == ticked })
+    }
+
+    @Test fun threadSearchPutsTheExactNumberFirst() {
+        val found = ThreadCatalog.DMC.search("DMC 310")
+        assertEquals("310", found.first().code)
+        assertTrue(ThreadCatalog.DMC.search("black").any { it.code == "310" })
+        assertEquals(40, ThreadCatalog.DMC.search("").size)
+    }
+
+    @Test fun stitchesLeftByTypeAddUp() {
+        val project = halfDone(DemoPatterns.ALL.first().id)
+        val t = ProgressTracker(project)
+        val p = project.pattern
+        val types = StitchFilter.presentIn(p)
+        assertTrue(StitchFilter.FULL in types)
+        assertEquals(t.totalStitches - t.doneStitches, t.left(StitchFilter.FULL))
+        assertEquals(p.backstitches.size - t.doneBackstitchCount, t.left(StitchFilter.BACKSTITCH))
+        assertEquals(p.partials.size - t.donePartialCount, t.left(StitchFilter.HALF) + t.left(StitchFilter.QUARTER))
     }
 
     // ---- Rule D1: edits keep the data consistent ------------------------------------------

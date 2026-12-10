@@ -11,6 +11,15 @@ class ThreadCatalog(val brand: String, val threads: List<ThreadColor>) {
 
     fun find(code: String): ThreadColor? = byCode[normalize(code)]
 
+    /** Threads matching what was typed: the exact number first, then numbers starting with it, then names containing it. */
+    fun search(query: String, limit: Int = 40): List<ThreadColor> {
+        val q = normalize(query)
+        if (q.isEmpty()) return threads.take(limit)
+        val exact = threads.filter { it.code.lowercase() == q }
+        val rest = threads.filter { it.code.lowercase().startsWith(q) || it.name.lowercase().contains(q) }
+        return (exact + rest).distinct().take(limit)
+    }
+
     /** The thread that looks closest to [rgb]. */
     fun nearest(rgb: Int): ThreadColor = threads[nearestIndex(rgb)]
 

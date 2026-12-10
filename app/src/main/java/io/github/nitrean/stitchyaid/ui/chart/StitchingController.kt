@@ -4,14 +4,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.nitrean.stitchyaid.core.model.ChartNote
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ViewState
+import io.github.nitrean.stitchyaid.core.plan.AreaColour
+import io.github.nitrean.stitchyaid.core.plan.ParkSpot
+import io.github.nitrean.stitchyaid.core.plan.Parking
 import io.github.nitrean.stitchyaid.core.plan.PlanSettings
 import io.github.nitrean.stitchyaid.core.plan.PlanStep
 import io.github.nitrean.stitchyaid.core.plan.StartPoint
 import io.github.nitrean.stitchyaid.core.plan.StitchPlanner
+import io.github.nitrean.stitchyaid.core.progress.CellSet
+import io.github.nitrean.stitchyaid.core.progress.History
 import io.github.nitrean.stitchyaid.core.progress.Milestones
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
+import io.github.nitrean.stitchyaid.core.progress.StitchFilter
+import io.github.nitrean.stitchyaid.core.progress.StitchHits
+import io.github.nitrean.stitchyaid.core.progress.StitchKind
+import io.github.nitrean.stitchyaid.core.threads.ThreadNeed
+import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
 import io.github.nitrean.stitchyaid.ui.app.AppServices
 import io.github.nitrean.stitchyaid.ui.app.Screen
 import kotlinx.coroutines.Dispatchers
@@ -67,8 +78,8 @@ class StitchingController(private val s: AppServices) {
             if (p.inBounds(x, y)) toggleCell(p.index(x, y))
             return false
         }
-        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(p, fx, fy, reach, c.highlight, c.visibleTypes) ?: return false
-        if (hit.kind == io.github.nitrean.stitchyaid.core.progress.StitchKind.FULL) return toggleCell(hit.index)
+        val hit = StitchHits.at(p, fx, fy, reach, c.highlight, c.visibleTypes) ?: return false
+        if (hit.kind == StitchKind.FULL) return toggleCell(hit.index)
         if (!c.tracker.toggle(hit)) return false
         changed(c)
         return true
@@ -81,7 +92,7 @@ class StitchingController(private val s: AppServices) {
     fun longPress(fx: Float, fy: Float): Boolean {
         val c = session ?: return false
         touched(c)
-        val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(c.project.pattern, fx, fy, 0.2f) ?: return false
+        val hit = StitchHits.at(c.project.pattern, fx, fy, 0.2f) ?: return false
         c.highlight = if (c.highlight == hit.color) -1 else hit.color
         return true
     }
@@ -93,9 +104,9 @@ class StitchingController(private val s: AppServices) {
         if (cells.isEmpty() || c.usingTool) return false
         val p = c.project.pattern
         val types = c.visibleTypes
-        if (types != setOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL)) {
+        if (types != setOf(StitchFilter.FULL)) {
             // Mark every shown stitch along the swipe: full, part and backstitch, as one step.
-            val hits = io.github.nitrean.stitchyaid.core.progress.StitchHits.inCells(p, cells.toList(), types, c.highlight)
+            val hits = StitchHits.inCells(p, cells.toList(), types, c.highlight)
             val first = hits.firstOrNull() ?: return false
             if (!c.tracker.markHits(hits, !c.tracker.isDone(first))) return false
             changed(c)
@@ -172,9 +183,9 @@ class StitchingController(private val s: AppServices) {
         val p = c.project.pattern
         val cell = c.areaCorner.takeIf { it >= 0 } ?: (c.tracker.recentCells.lastOrNull() ?: p.index(p.width / 2, p.height / 2))
         val area = when (kind) {
-            "row" -> io.github.nitrean.stitchyaid.core.plan.Parking.rowAt(p, cell)
-            "column" -> io.github.nitrean.stitchyaid.core.plan.Parking.columnAt(p, cell)
-            else -> io.github.nitrean.stitchyaid.core.plan.Parking.blockAt(p, cell)
+            "row" -> Parking.rowAt(p, cell)
+            "column" -> Parking.columnAt(p, cell)
+            else -> Parking.blockAt(p, cell)
         }
         c.selectingArea = false
         c.areaCorner = -1
@@ -185,7 +196,7 @@ class StitchingController(private val s: AppServices) {
     fun nextArea() {
         val c = session ?: return
         val area = c.planSettings.area ?: return
-        val next = io.github.nitrean.stitchyaid.core.plan.Parking.nextArea(c.project.pattern, area) ?: return
+        val next = Parking.nextArea(c.project.pattern, area) ?: return
         updatePlan(c.planSettings.copy(area = next, focus = null, skipped = emptyList()))
     }
 
@@ -233,19 +244,19 @@ class StitchingController(private val s: AppServices) {
         val pattern = c.project.pattern
         val done = c.tracker.doneWords()
         val steps = withContext(Dispatchers.Default) {
-            val set = io.github.nitrean.stitchyaid.core.progress.CellSet(done)
+            val set = CellSet(done)
             StitchPlanner.plan(pattern, { it in set }, settings, last, colour)
         }
         c.plan = steps
         c.planReady = true
         val snapshot = c.tracker.writeTo(c.project, c.project.updatedAt)
-        c.threadNeeds = withContext(Dispatchers.Default) { io.github.nitrean.stitchyaid.core.threads.ThreadUsage.forProject(snapshot) }
+        c.threadNeeds = withContext(Dispatchers.Default) { ThreadUsage.forProject(snapshot) }
         val area = settings.area
         if (settings.hasArea && area != null) {
             val (spots, colours) = withContext(Dispatchers.Default) {
-                val set = io.github.nitrean.stitchyaid.core.progress.CellSet(done)
-                io.github.nitrean.stitchyaid.core.plan.Parking.spots(pattern, area) { it in set } to
-                    io.github.nitrean.stitchyaid.core.plan.Parking.coloursIn(pattern, area) { it in set }
+                val set = CellSet(done)
+                Parking.spots(pattern, area) { it in set } to
+                    Parking.coloursIn(pattern, area) { it in set }
             }
             c.parking = spots
             c.areaColours = colours
@@ -354,7 +365,7 @@ class StitchingController(private val s: AppServices) {
         val x = cell % w
         val y = cell / w
         val others = c.project.chartNotes.filterNot { it.x == x && it.y == y }
-        val notes = if (text.isBlank()) others else others + io.github.nitrean.stitchyaid.core.model.ChartNote(x, y, text.trim(), System.currentTimeMillis())
+        val notes = if (text.isBlank()) others else others + ChartNote(x, y, text.trim(), System.currentTimeMillis())
         c.project = c.project.copy(chartNotes = notes)
         c.noteCell = -1
         c.version++
@@ -362,7 +373,7 @@ class StitchingController(private val s: AppServices) {
         scheduleSave()
     }
 
-    fun deleteNote(note: io.github.nitrean.stitchyaid.core.model.ChartNote) {
+    fun deleteNote(note: ChartNote) {
         val c = session ?: return
         saveNote(c.project.pattern.index(note.x, note.y), "")
     }
@@ -381,14 +392,14 @@ class StitchingController(private val s: AppServices) {
         if (!dirty) return
         dirty = false
         val now = System.currentTimeMillis()
-        val today = io.github.nitrean.stitchyaid.core.progress.History.today(now)
+        val today = History.today(now)
         // Whole minutes of stitching time go into the history; the rest waits (or is rounded when leaving).
         val minutes = if (flushTime) (c.unsavedSeconds + 30) / 60 else c.unsavedSeconds / 60
         c.unsavedSeconds = if (flushTime) 0 else c.unsavedSeconds - minutes * 60
         val written = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), now)
         val finished = c.tracker.everythingDone
         val updated = written.copy(
-            history = io.github.nitrean.stitchyaid.core.progress.History.record(written.history, today, c.tracker.doneStitches, minutes),
+            history = History.record(written.history, today, c.tracker.doneStitches, minutes),
             finishedAt = if (finished) (c.project.finishedAt ?: now) else null,
         )
         c.project = updated
@@ -480,16 +491,16 @@ class ChartSession(project: Project) {
     var showStartGuide by mutableStateOf(false)
 
     /** Where each thread used in the working area waits for the next area (parking). */
-    var parking by mutableStateOf<List<io.github.nitrean.stitchyaid.core.plan.ParkSpot>>(emptyList())
+    var parking by mutableStateOf<List<ParkSpot>>(emptyList())
         internal set
     /** Threads used in the working area, with how many stitches each has left there. */
-    var areaColours by mutableStateOf<List<io.github.nitrean.stitchyaid.core.plan.AreaColour>>(emptyList())
+    var areaColours by mutableStateOf<List<AreaColour>>(emptyList())
         internal set
     var showParking by mutableStateOf(true)
 
     /** Only this type of stitch is shown bright and can be marked, so small stitches are easy to hit. */
     /** The stitch types shown on the chart; the others are hidden and can't be marked. */
-    var visibleTypes by mutableStateOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.EVERY)
+    var visibleTypes by mutableStateOf(StitchFilter.EVERY)
 
     /** "Well done" for a finished pattern (big) or a finished colour (small), or null. */
     var cheer by mutableStateOf<Cheer?>(null)
@@ -500,7 +511,7 @@ class ChartSession(project: Project) {
     var hideFinished by mutableStateOf(false)
 
     /** Skeins per colour for what's left (the Threads screen's figures), worked out with the plan. */
-    var threadNeeds by mutableStateOf<List<io.github.nitrean.stitchyaid.core.threads.ThreadNeed>>(emptyList())
+    var threadNeeds by mutableStateOf<List<ThreadNeed>>(emptyList())
         internal set
 
     /** Stitches already done when the chart was opened, to show "this session". */

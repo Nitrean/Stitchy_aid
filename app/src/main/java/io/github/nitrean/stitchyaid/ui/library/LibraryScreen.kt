@@ -1,8 +1,8 @@
 package io.github.nitrean.stitchyaid.ui.library
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,14 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Inventory2
-import io.github.nitrean.stitchyaid.ui.common.Fold
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +40,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.threads.LibraryLine
@@ -49,7 +49,9 @@ import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.app.Notice
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
+import io.github.nitrean.stitchyaid.ui.common.Fold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.edit.ThreadPicker
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 
 /**
@@ -68,15 +70,15 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
     val owned = vm.threads.owned
     val lines = remember(projects, selected, owned) {
         val all = ThreadUsage.library(if (selected != null) listOf(selected) else projects, owned)
-        if (selected != null) all.filter { it.projects.isNotEmpty() } else all
+        if (selected != null) all.filter { it.used } else all
     }
-    val short = lines.filter { it.projects.isNotEmpty() && it.missing > 0 }
+    val short = lines.filter { it.short }
     val shown = when (filter) {
         "need" -> lines.filter { it.key in needed }
         "short" -> short
         else -> lines
     }
-    val toBuy = lines.filter { it.key in needed || (it.projects.isNotEmpty() && it.missing > 0) }
+    val toBuy = ThreadUsage.toBuy(lines, needed)
     val clipboard = LocalClipboardManager.current
 
     AppScaffold(title = "Threads", onBack = vm.nav::back, onHome = null) {
@@ -98,13 +100,21 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BigChip("All (${lines.size})", filter == "all") { filter = "all" }
-                    BigChip("Short (${short.size})", filter == "short") { filter = "short" }
+                    if (owned.isNotEmpty()) BigChip("Short (${short.size})", filter == "short") { filter = "short" }
                     BigChip("Ticked (${lines.count { it.key in needed }})", filter == "need") { filter = "need" }
                     LabelButton("Copy list", Icons.Filled.ContentCopy, {
                         clipboard.setText(AnnotatedString(shoppingList(toBuy)))
                         vm.messages.notice = Notice("Copied", "Paste it into a note or message.")
                     }, outlined = true, enabled = toBuy.isNotEmpty())
                     LabelButton("Add a thread I have", Icons.Filled.Add, { adding = true }, outlined = true)
+                }
+            }
+            if (owned.isEmpty() && lines.any { it.used } && filter == "all") {
+                item {
+                    Text(
+                        "Add the threads you already have, and Needlework will show which ones you're short of.",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
                 }
             }
             if (short.isNotEmpty() && filter == "all") {
@@ -139,7 +149,7 @@ fun LibraryScreen(vm: AppViewModel, startProjectId: String?) {
         }
     }
     if (adding) {
-        io.github.nitrean.stitchyaid.ui.edit.ThreadPicker("Add a thread I have", onPick = { t ->
+        ThreadPicker("Add a thread I have", onPick = { t ->
             val key = ThreadUsage.key(t)
             vm.threads.setOwned(key, (owned[key] ?: 0) + 1)
             adding = false
@@ -189,7 +199,7 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
             Column(Modifier.weight(1f)) {
                 Text(line.thread.label, style = MaterialTheme.typography.titleMedium)
                 Text(line.thread.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showProjects && line.projects.isNotEmpty()) {
+                if (showProjects && line.used) {
                     Text(line.projects.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -198,12 +208,12 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
         }
         // What's needed on its own line, then the box count with its buttons: side by side they
         // didn't fit a phone and the words broke into single letters.
-        if (line.projects.isNotEmpty()) {
+        if (line.used) {
             Text(
                 "Needed: ${line.skeinsLeft} of ${line.skeinsNeeded} ${if (line.skeinsNeeded == 1) "skein" else "skeins"}" +
-                    if (line.missing > 0) " · short by ${line.missing}" else "",
+                    if (line.short) " · short by ${line.missing}" else "",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (line.missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                color = if (line.short) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
@@ -214,7 +224,7 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
         ) {
             Text("In my box", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             OutlinedButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.heightIn(min = 56.dp)) { Text("−", style = MaterialTheme.typography.titleMedium) }
-            Text("${line.owned}", style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 40.dp))
+            Text("${line.owned}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 40.dp))
             OutlinedButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("+", style = MaterialTheme.typography.titleMedium) }
         }
     }

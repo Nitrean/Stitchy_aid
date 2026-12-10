@@ -2,6 +2,7 @@ package io.github.nitrean.stitchyaid.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,15 +15,16 @@ import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.DayProgress
 import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.core.progress.History
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.io.File
 
 /**
  * Draws every main screen of Needlework without a phone, as it looks on one screen size, checks
@@ -41,7 +43,7 @@ abstract class ScreenTest(private val sizeName: String) {
         val app = ApplicationProvider.getApplicationContext<StitchyApp>()
         // Every test starts from the same projects: one half stitched, one not started.
         val now = System.currentTimeMillis()
-        val today = io.github.nitrean.stitchyaid.core.progress.History.today(now)
+        val today = History.today(now)
         val cat = PatternImporter.newProject(DemoPatterns.find("cat")!!.pattern, now - 40 * 86_400_000L, "Ginger cat")
         val tracker = ProgressTracker(cat)
         val half = cat.pattern.cells.indices.filter { cat.pattern.cells[it] >= 0 }.let { it.take(it.size / 2) }
@@ -63,7 +65,7 @@ abstract class ScreenTest(private val sizeName: String) {
         // Loading reads files on a background thread and finishes on the main thread: keep the
         // main thread's queue moving while waiting, or the last step can sit there unrun.
         compose.waitUntil(60_000) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (!vm.store.loaded) Thread.sleep(20)
             vm.store.loaded
         }

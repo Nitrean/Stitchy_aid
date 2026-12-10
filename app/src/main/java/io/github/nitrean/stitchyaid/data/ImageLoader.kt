@@ -13,6 +13,7 @@ import androidx.exifinterface.media.ExifInterface
 import io.github.nitrean.stitchyaid.core.image.RgbImage
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
 import kotlin.math.max
 
 /** Turns picture and PDF files into plain [RgbImage]s for the pattern scanner. */
@@ -35,7 +36,7 @@ object ImageLoader {
         // HEIC and some other formats only decode through ImageDecoder.
         if (bitmap == null && Build.VERSION.SDK_INT >= 28) {
             bitmap = runCatching {
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { d, info, _ ->
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
                     d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val s = info.size
                     val k = max(1, max(s.width, s.height) / MAX_SIDE)
@@ -100,7 +101,7 @@ object ImageLoader {
             renderer.openPage(index).use { page ->
                 val bmp = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(Color.WHITE)
-                val m = android.graphics.Matrix()
+                val m = Matrix()
                 m.setTranslate(-left, -top)
                 m.postScale(side / width, side / height)
                 page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

@@ -8,13 +8,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.lifecycleScope
-import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
+import io.github.nitrean.stitchyaid.data.ThemeChoice
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.StitchyRoot
+import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
-import io.github.nitrean.stitchyaid.data.ThemeChoice
-import androidx.compose.foundation.isSystemInDarkTheme
 import io.github.nitrean.stitchyaid.update.AppUpdater
 import kotlinx.coroutines.launch
 
