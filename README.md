@@ -88,11 +88,12 @@ easy to go back.
   - Open Cross Stitch `.oxs` (Pattern Keeper, KG-Chart, Ursa, Cross Stitch Saga,
     Stitch Fiddle and others)
   - Pattern Maker for Cross Stitch `.xsd` (version 4)
+  - PCStitch `.pat` (files saved by PCStitch 5, 6 and 7)
   - PDF patterns: pick a page and turn it into a pattern
   - Pictures and pixel art (JPG, PNG, WebP, GIF, BMP, HEIC)
   - Colour grid spreadsheets (`.csv`, one DMC number per cell)
   - Needlework backups
-  - PCStitch `.pat` and WinStitch `.chart` are recognised, with a plain
+  - WinStitch `.chart` and newer PCStitch files are recognised, with a plain
     explanation of how to export them as `.oxs`.
   - Five free demo patterns that come with the app (original designs).
 - **The Stitcher** (stitching view): pinch to zoom, drag, twist with two fingers

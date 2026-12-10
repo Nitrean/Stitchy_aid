@@ -90,7 +90,7 @@ class CoreTest {
         val r = PatternImporter.import("%PDF-1.4".toByteArray(), "pattern.pdf")
         assertIs<ImportResult.OpenInScanner>(r)
         assertEquals(FileKind.PDF, r.kind)
-        val x = PatternImporter.import(byteArrayOf(1, 0, 2, 0), "roses.pat")
+        val x = PatternImporter.import(byteArrayOf(1, 0, 2, 0), "roses.chart")
         assertIs<ImportResult.NotYetSupported>(x)
         assertTrue(x.message.contains("OXS"))
     }
