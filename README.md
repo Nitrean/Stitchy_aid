@@ -13,7 +13,6 @@ easy to go back.
 - **Tick off French knots and beads.** They show as rings until ticked, then fill with the thread colour. "Show stitches" can show knots and beads alone, so they're easy to tap.
 - **Notes on the chart.** Pin a reminder to any square ("1 strand here"). Notes show as small yellow tabs and are listed under Notes in the stitching panel.
 - **Progress photos.** Take or add photos of your work on the pattern's page.
-- **Report a pattern that won't open.** "Report it" opens a ready-filled GitHub issue. The pattern file stays on your phone unless you attach it.
 
 ## Version 1.6
 

@@ -50,7 +50,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Route
@@ -129,12 +128,6 @@ fun SettingsScreen(vm: AppViewModel) {
                 UpdatePanel()
                 Fold("About", Icons.Filled.Info) {
                     Text("Needlework · free and open source (GNU GPL) · no adverts, accounts or subscriptions", style = MaterialTheme.typography.bodyMedium)
-                    val context = LocalContext.current
-                    LabelButton("Report a problem or idea", Icons.Filled.BugReport, {
-                        runCatching {
-                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Nitrean/Stitchy_aid/issues/new")))
-                        }
-                    }, outlined = true)
                 }
                 Spacer(Modifier.size(24.dp))
             }

@@ -60,12 +60,5 @@ fun StitchyRoot(vm: AppViewModel) {
     }
 
     vm.busyText?.let { BusyDialog(it) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    vm.notice?.let { n ->
-        val report = n.report
-        NoticeDialog(
-            n.title, n.text,
-            onReport = if (report == null) null else { { vm.notice = null; io.github.nitrean.stitchyaid.ui.common.ReportLink.open(context, report) } },
-        ) { vm.notice = null }
-    }
+    vm.notice?.let { n -> NoticeDialog(n.title, n.text) { vm.notice = null } }
 }

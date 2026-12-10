@@ -54,10 +54,7 @@ sealed interface Screen {
 data class Cheer(val whole: Boolean, val text: String)
 
 /** A short message shown in a big, clear box that stays until the person taps OK. */
-data class Notice(val title: String, val text: String, val report: Report? = null)
-
-/** What can be said about a file that wouldn't open, for a report to the developer. Never the file itself. */
-data class Report(val fileName: String?, val size: Int, val problem: String)
+data class Notice(val title: String, val text: String)
 
 /** An open chart: the project plus its progress and what the screen is showing. */
 class ChartSession(project: Project) {
@@ -319,8 +316,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         openScanner()
                         if (result.kind == FileKind.PDF) scanPdfBytes(bytes, name) else scanPictureBytes(bytes)
                     }
-                    is ImportResult.NotYetSupported -> notice = Notice("Not ready yet", result.message, report = Report(name, bytes.size, "Not supported yet: ${result.kind.friendlyName}"))
-                    is ImportResult.Failed -> notice = Notice("Couldn't open the pattern", result.message, report = Report(name, bytes.size, result.message))
+                    is ImportResult.NotYetSupported -> notice = Notice("Not ready yet", result.message)
+                    is ImportResult.Failed -> notice = Notice("Couldn't open the pattern", result.message)
                 }
             } catch (e: Exception) {
                 notice = Notice("Couldn't open the file", "Something went wrong while opening this file. Please try again.")
