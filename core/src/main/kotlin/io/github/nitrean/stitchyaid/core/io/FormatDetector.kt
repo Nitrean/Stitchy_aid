@@ -32,6 +32,7 @@ object FormatDetector {
 
         if (Backup.isBackup(bytes)) return FileKind.BACKUP
         if (XsdFormat.isXsd(bytes)) return FileKind.PATTERN_MAKER
+        if (PcStitchFormat.isPcStitch(bytes)) return FileKind.PCSTITCH
 
         val head = textHead(bytes)
         if (head != null) {

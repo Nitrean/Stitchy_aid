@@ -13,7 +13,6 @@ sealed interface ImportResult {
     data class OpenInScanner(val kind: FileKind) : ImportResult
     data class NotYetSupported(val kind: FileKind) : ImportResult {
         val message: String get() = when (kind) {
-            FileKind.PCSTITCH -> "This is a PCStitch pattern, which Needlework can't open yet. Whoever has PCStitch can save it for you: File, then Export, then \"OXS\". Then add that file here."
             FileKind.WINSTITCH -> "This is a WinStitch or MacStitch pattern, which Needlework can't open yet. Whoever has WinStitch can save it for you: File, then Export, then \"OXS\". Then add that file here."
             else -> "Reading a ${kind.friendlyName} is coming in a later version of Needlework."
         }
@@ -56,8 +55,8 @@ object ImportFormats {
             "Charts from Pattern Maker for Cross Stitch, version 4",
             listOf("xsd"), listOf("application/octet-stream")),
         ImportFormat(FileKind.PCSTITCH, "PCStitch (.pat)",
-            "Not readable yet: export it as OXS from PCStitch first",
-            listOf("pat"), listOf("application/octet-stream"), readable = false),
+            "Charts from PCStitch 5, 6 and 7. For newer versions, export as OXS from PCStitch",
+            listOf("pat"), listOf("application/octet-stream")),
         ImportFormat(FileKind.WINSTITCH, "WinStitch / MacStitch (.chart)",
             "Not readable yet: export it as OXS from WinStitch first",
             listOf("chart"), listOf("application/octet-stream"), readable = false),
@@ -72,6 +71,7 @@ object PatternImporter {
             when (val kind = FormatDetector.detect(bytes, fileName)) {
                 FileKind.OXS -> ImportResult.Success(newProject(OxsFormat.read(bytes, title), now, fileName))
                 FileKind.PATTERN_MAKER -> ImportResult.Success(newProject(XsdFormat.read(bytes, title), now, fileName))
+                FileKind.PCSTITCH -> ImportResult.Success(newProject(PcStitchFormat.read(bytes, title), now, fileName))
                 FileKind.CSV_GRID -> ImportResult.Success(newProject(CsvGridFormat.read(bytes, title), now, fileName))
                 FileKind.STITCHY_PROJECT -> {
                     // Keeps its id, so opening the same project saved on another device updates it instead of adding a copy.

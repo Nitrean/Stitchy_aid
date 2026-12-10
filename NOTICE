@@ -11,6 +11,11 @@ and stitch decoding worked out by the Embroiderly project
 contributors, GPL-3.0) and its format notes
 (https://github.com/embroidery-space/xsp-specs, MIT License).
 
+The PCStitch (.pat) reader (core/.../io/PcStitchFormat.kt) is a port of the PCStitch
+reader in KXStitch (https://invent.kde.org/graphics/kxstitch, src/Document.cpp,
+Copyright 2010-2015 Stephen Allewell), used under the GNU General Public License,
+version 2 or (at your option) any later version.
+
 This product includes DMC thread colour data (core/src/main/resources/threads/dmc.csv)
 from the "dmc" R package by Sharla Gelfand (https://github.com/sharlagelfand/dmc),
 used under the MIT License:
