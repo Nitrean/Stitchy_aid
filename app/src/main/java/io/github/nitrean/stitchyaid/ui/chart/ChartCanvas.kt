@@ -50,7 +50,7 @@ import io.github.nitrean.stitchyaid.core.model.KnotKind
 import io.github.nitrean.stitchyaid.core.model.PartialKind
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
-import io.github.nitrean.stitchyaid.ui.ChartSession
+import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos

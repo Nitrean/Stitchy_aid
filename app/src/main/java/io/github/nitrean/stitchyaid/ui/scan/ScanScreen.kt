@@ -104,18 +104,18 @@ import kotlin.math.sin
  */
 @Composable
 fun ScanScreen(vm: AppViewModel, session: ScanSession) {
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> vm.cameraShotTaken(ok) }
-    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) vm.scanAddPictures(uris) }
-    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.scanOpenPdf(uri) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> vm.importing.cameraShotTaken(ok) }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) vm.importing.scanAddPictures(uris) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importing.scanOpenPdf(uri) }
     val actions = ScanActions(
         takePhoto = {
-            try { camera.launch(vm.newCameraUri()) } catch (e: ActivityNotFoundException) { vm.noCamera() }
+            try { camera.launch(vm.importing.newCameraUri()) } catch (e: ActivityNotFoundException) { vm.importing.noCamera() }
         },
         pickPictures = { gallery.launch("image/*") },
         pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
     )
 
-    AppScaffold(title = "Scan a pattern", onBack = vm::back, onHome = vm::home) {
+    AppScaffold(title = "Scan a pattern", onBack = vm.nav::back, onHome = vm.nav::home) {
         if (session.shots.isEmpty()) {
             SourcePicker(actions)
             return@AppScaffold
@@ -330,7 +330,7 @@ private fun Controls(vm: AppViewModel, session: ScanSession, actions: ScanAction
                 val next = ScanStep.entries[session.step.ordinal + 1]
                 LabelButton("Next: ${next.label.drop(2)}", null, { session.step = next }, Modifier.weight(1f))
             } else {
-                LabelButton("Make the pattern", null, vm::createFromScan, Modifier.weight(1f), enabled = session.result != null && !session.working)
+                LabelButton("Make the pattern", null, vm.importing::createFromScan, Modifier.weight(1f), enabled = session.result != null && !session.working)
             }
         }
     }
@@ -360,7 +360,7 @@ private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanAc
                             .aspectRatio(thumb.width.toFloat() / thumb.height)
                             .clip(RoundedCornerShape(10.dp))
                             .border(if (selected) 4.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
-                            .clickable { vm.scanPickPage(i) },
+                            .clickable { vm.importing.scanPickPage(i) },
                     )
                     Text("Page ${i + 1}", style = MaterialTheme.typography.bodyMedium)
                 }

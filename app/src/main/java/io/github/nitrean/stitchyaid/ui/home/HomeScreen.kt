@@ -1,6 +1,8 @@
 package io.github.nitrean.stitchyaid.ui.home
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import io.github.nitrean.stitchyaid.core.progress.History
+import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -73,18 +75,6 @@ import io.github.nitrean.stitchyaid.ui.common.TopBarButton
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import java.text.NumberFormat
 
-/** Progress figures for one project, worked out once per change. */
-class ProjectStats(p: Project) {
-    private val tracker = ProgressTracker(p)
-    val total = tracker.totalStitches
-    val done = tracker.doneStitches
-    val percent = if (total == 0) 0 else (done * 100L / total).toInt()
-    val finished: Boolean = total > 0 && done >= total
-    private val colours = tracker.colorProgress().filter { it.total > 0 }
-    val colourCount = colours.size
-    val coloursFinished = colours.count { it.isFinished }
-}
-
 /**
  * The home screen: the pattern you were last working on, every pattern as a picture,
  * and one big "Add new" button. Tapping a pattern opens its project page.
@@ -93,8 +83,8 @@ class ProjectStats(p: Project) {
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun HomeScreen(vm: AppViewModel) {
-    val projects = vm.active
-    val stats = remember(projects) { projects.associate { p -> p.id to ProjectStats(p) } }
+    val projects = vm.store.active
+    val stats = remember(projects) { projects.associate { p -> p.id to ProjectSummary(p, History.today()) } }
     var showFinished by rememberSaveable { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     val current = projects.filter { stats[it.id]?.finished != true }
@@ -107,8 +97,8 @@ fun HomeScreen(vm: AppViewModel) {
         onBack = null,
         onHome = null,
         actions = {
-            TopBarButton("Threads", Icons.Outlined.Checklist, { vm.openLibrary() })
-            TopBarButton("Settings", Icons.Filled.Settings, vm::openSettings)
+            TopBarButton("Threads", Icons.Outlined.Checklist, { vm.nav.openLibrary() })
+            TopBarButton("Settings", Icons.Filled.Settings, vm.nav::openSettings)
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -122,8 +112,8 @@ fun HomeScreen(vm: AppViewModel) {
             ) {
                 if (latest != null) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        ContinueCard(latest, stats.getValue(latest.id), wide, onOpen = { vm.openProject(latest.id) }, onContinue = {
-                            vm.openProject(latest.id); vm.openChart(latest.id)
+                        ContinueCard(latest, stats.getValue(latest.id), wide, onOpen = { vm.nav.openProject(latest.id) }, onContinue = {
+                            vm.nav.openProject(latest.id); vm.stitching.open(latest.id)
                         })
                     }
                 }
@@ -148,9 +138,9 @@ fun HomeScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                if (vm.loaded && projects.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyHome(onAdd = { addMenu = true }, onDemos = vm::openDemos) }
-                } else if (vm.loaded && shown.isEmpty()) {
+                if (vm.store.loaded && projects.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { EmptyHome(onAdd = { addMenu = true }, onDemos = vm.nav::openDemos) }
+                } else if (vm.store.loaded && shown.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Text(
                             if (showFinished) "None finished yet." else "All finished ✓",
@@ -158,7 +148,7 @@ fun HomeScreen(vm: AppViewModel) {
                         )
                     }
                 }
-                items(shown, key = { it.id }) { p -> ProjectTile(p, stats.getValue(p.id)) { vm.openProject(p.id) } }
+                items(shown, key = { it.id }) { p -> ProjectTile(p, stats.getValue(p.id)) { vm.nav.openProject(p.id) } }
             }
 
             ExtendedFloatingActionButton(
@@ -185,7 +175,7 @@ fun HomeScreen(vm: AppViewModel) {
 fun AddNewSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         onDismiss()
-        if (uri != null) vm.importFile(uri)
+        if (uri != null) vm.importing.importFile(uri)
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -195,9 +185,9 @@ fun AddNewSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             Text("Add new", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 AddOption("File", "PDF or pattern file", Icons.Filled.FileOpen, Modifier.weight(1f)) { picker.launch(arrayOf("*/*")) }
-                AddOption("Scan", "Photo or picture", Icons.Filled.DocumentScanner, Modifier.weight(1f)) { onDismiss(); vm.openScanner() }
+                AddOption("Scan", "Photo or picture", Icons.Filled.DocumentScanner, Modifier.weight(1f)) { onDismiss(); vm.importing.openScanner() }
             }
-            TextButton(onClick = { onDismiss(); vm.openDemos() }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+            TextButton(onClick = { onDismiss(); vm.nav.openDemos() }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
                 Icon(Icons.Outlined.Spa, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("Free patterns", style = MaterialTheme.typography.labelLarge)
@@ -241,7 +231,7 @@ private fun EmptyHome(onAdd: () -> Unit, onDemos: () -> Unit) {
 
 /** The pattern you were last on: a big picture, how far along it is, and Continue. */
 @Composable
-private fun ContinueCard(p: Project, stats: ProjectStats, wide: Boolean, onOpen: () -> Unit, onContinue: () -> Unit) {
+private fun ContinueCard(p: Project, stats: ProjectSummary, wide: Boolean, onOpen: () -> Unit, onContinue: () -> Unit) {
     val nf = NumberFormat.getIntegerInstance()
     Panel(onClick = onOpen, modifier = Modifier.fillMaxWidth(), padding = 16.dp) {
         val details: @Composable () -> Unit = {
@@ -249,7 +239,7 @@ private fun ContinueCard(p: Project, stats: ProjectStats, wide: Boolean, onOpen:
                 Text(p.pattern.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 ThinProgress(stats.percent / 100f)
                 Text(
-                    "${stats.percent}% · ${nf.format(stats.total - stats.done)} to go",
+                    "${stats.percent}% · ${nf.format(stats.left)} to go",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Button(onClick = onContinue, modifier = Modifier.heightIn(min = 68.dp).padding(top = 4.dp)) {
@@ -288,7 +278,7 @@ fun ThinProgress(fraction: Float, modifier: Modifier = Modifier) {
 
 /** One pattern: its picture (stitched parts in full colour), its name and how far along it is. */
 @Composable
-fun ProjectTile(p: Project, stats: ProjectStats, onOpen: () -> Unit) {
+fun ProjectTile(p: Project, stats: ProjectSummary, onOpen: () -> Unit) {
     Panel(onClick = onOpen, modifier = Modifier.fillMaxWidth(), padding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 160.dp)

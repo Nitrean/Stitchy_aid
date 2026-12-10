@@ -3,11 +3,12 @@ package io.github.nitrean.stitchyaid.core.threads
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
 import io.github.nitrean.stitchyaid.core.progress.CellSet
-import kotlin.math.ceil
 import kotlin.math.hypot
 
 /** How much of one thread a project uses. */
 data class ThreadNeed(
+    /** The colour's index in the pattern's palette. */
+    val color: Int,
     val thread: ThreadColor,
     /** Full stitches in this colour, plus partial stitches counted as half. */
     val stitches: Int,
@@ -76,6 +77,7 @@ object ThreadUsage {
             // Part stitches count as half a stitch each, for the whole pattern and for what's left.
             val stitchesLeft = left[i] + (partialLeft[i] + 1) / 2
             ThreadNeed(
+                color = i,
                 thread = entry.thread,
                 stitches = stitches,
                 stitchesLeft = stitchesLeft,
@@ -108,13 +110,8 @@ object ThreadUsage {
             .sortedWith(codeOrder { it.thread })
     }
 
-    private fun skeins(stitches: Int, backCells: Double, fabricCount: Int, strands: Int): Int {
-        val cell = 2.54 / fabricCount
-        // Cross stitches use about 4.83 cell lengths per strand; backstitch about 2 per cell of line per strand.
-        val cm = (stitches * SkeinCalculator.THREAD_PER_STITCH * cell * strands + backCells * 2.0 * cell) * 1.25
-        if (cm <= 0.0) return 0
-        return ceil(cm / SkeinCalculator.SKEIN_SINGLE_STRAND_CM).toInt().coerceAtLeast(1)
-    }
+    private fun skeins(stitches: Int, backCells: Double, fabricCount: Int, strands: Int): Int =
+        SkeinCalculator.skeins(stitches, backCells, fabricCount, strands)
 
     /** DMC numbers in number order (B5200, 150, 310, 3865, Blanc, Ecru...). */
     private fun <T> codeOrder(thread: (T) -> ThreadColor): Comparator<T> = Comparator { a, b ->

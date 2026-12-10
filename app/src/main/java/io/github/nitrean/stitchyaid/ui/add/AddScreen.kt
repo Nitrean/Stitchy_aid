@@ -24,7 +24,7 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
 /** The free patterns that come with Needlework (original designs). Tap one to add it. */
 @Composable
 fun DemosScreen(vm: AppViewModel) {
-    AppScaffold(title = "Free patterns", onBack = vm::back, onHome = null) {
+    AppScaffold(title = "Free patterns", onBack = vm.nav::back, onHome = null) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 240.dp),
             contentPadding = PaddingValues(Sizes.ScreenPadding),
@@ -38,7 +38,7 @@ fun DemosScreen(vm: AppViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(DemoPatterns.ALL, key = { it.id }) { demo -> DemoTile(demo) { vm.addDemo(demo.id) } }
+            items(DemoPatterns.ALL, key = { it.id }) { demo -> DemoTile(demo) { vm.importing.addDemo(demo.id) } }
         }
     }
 }

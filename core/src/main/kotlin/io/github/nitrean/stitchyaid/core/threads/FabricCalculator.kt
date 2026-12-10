@@ -17,6 +17,9 @@ object FabricCalculator {
 
     const val CM_PER_INCH = 2.54
 
+    /** The fabric counts offered everywhere a count is picked (Aida 11–18, evenweave and linen 20–40). */
+    val COUNTS = listOf(11, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40)
+
     /**
      * [count] is threads (or holes) per inch. On evenweave and linen stitched [overTwo], each stitch
      * covers two threads, so 28-count over two gives the same size as 14-count Aida.

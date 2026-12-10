@@ -32,37 +32,38 @@ import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
 import io.github.nitrean.stitchyaid.ui.settings.SettingsScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
 import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
+import io.github.nitrean.stitchyaid.ui.app.Screen
 
 @Composable
 fun StitchyRoot(vm: AppViewModel) {
     // The tablet's own Back gesture does the same as the Back button on screen.
-    BackHandler(enabled = vm.backStack.size > 1) { vm.back() }
+    BackHandler(enabled = vm.nav.backStack.size > 1) { vm.nav.back() }
 
     Box(Modifier.fillMaxSize()) {
-        when (val screen = vm.current) {
+        when (val screen = vm.nav.current) {
             Screen.Home -> HomeScreen(vm)
             Screen.Demos -> DemosScreen(vm)
             Screen.Settings -> SettingsScreen(vm)
             is Screen.Project -> {
-                if (vm.projects.any { it.id == screen.projectId && it.deletedAt == null }) ProjectScreen(vm, screen.projectId) else HomeScreen(vm)
+                if (vm.store.exists(screen.projectId)) ProjectScreen(vm, screen.projectId) else HomeScreen(vm)
             }
             is Screen.Library -> LibraryScreen(vm, screen.projectId)
             Screen.Scan -> {
-                val session = vm.scan
+                val session = vm.importing.scan
                 if (session != null) ScanScreen(vm, session) else HomeScreen(vm)
             }
             is Screen.Edit -> {
-                val session = vm.edit
+                val session = vm.editing.session
                 if (session != null && session.project.id == screen.projectId) io.github.nitrean.stitchyaid.ui.edit.EditScreen(vm, session) else HomeScreen(vm)
             }
             is Screen.Chart -> {
-                val session = vm.chart
+                val session = vm.stitching.session
                 if (session != null && session.project.id == screen.projectId) ChartScreen(vm, session) else HomeScreen(vm)
             }
         }
 
     }
 
-    vm.busyText?.let { BusyDialog(it) }
-    vm.notice?.let { n -> NoticeDialog(n.title, n.text) { vm.notice = null } }
+    vm.messages.busyText?.let { BusyDialog(it) }
+    vm.messages.notice?.let { n -> NoticeDialog(n.title, n.text) { vm.messages.notice = null } }
 }

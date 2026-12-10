@@ -4,34 +4,33 @@ import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
- * Estimates how many skeins of thread a pattern needs.
+ * The one formula for how many skeins a number of stitches needs. Everything that shows skeins
+ * (the Stitcher's colour list, Threads, a pattern's page) goes through [skeins], via [ThreadUsage].
  *
- * A full cross uses two diagonals on the front and roughly two cell sides on the
- * back, about 4.83 cell widths of thread per strand. A standard skein is 8 m of
- * six strands, so 48 m of single strand.
+ * A full cross uses two diagonals on the front and roughly two cell sides on the back, about
+ * 4.83 cell widths of thread per strand; backstitch about 2 cell widths per cell of line per
+ * strand. A standard skein is 8 m of six strands, so 48 m of single strand. 25 % is added for
+ * starting, ending and travelling.
  */
 object SkeinCalculator {
     const val SKEIN_SINGLE_STRAND_CM = 8_00.0 * 6
     val THREAD_PER_STITCH = 2 * sqrt(2.0) + 2
+    const val BACKSTITCH_PER_CELL = 2.0
+    const val WASTE = 1.25
 
     /**
-     * @param stitches number of full stitches in this colour
+     * @param stitches full stitches (part stitches counted as half)
+     * @param backstitchStrandCells backstitch length in cells, times its strands
      * @param fabricCount stitches per inch (14 for 14-count Aida)
-     * @param strands strands used together
-     * @param overTwo true when stitching over two threads of evenweave/linen
-     * @param waste extra for starting, ending and travelling, 1.25 = 25 % extra
+     * @param strands strands used together for the cross stitches
      */
-    fun skeins(stitches: Int, fabricCount: Int, strands: Int, overTwo: Boolean = false, waste: Double = 1.25): Int {
-        if (stitches <= 0) return 0
-        val stitchesPerInch = if (overTwo) fabricCount / 2.0 else fabricCount.toDouble()
-        val cellCm = 2.54 / stitchesPerInch
-        val cm = stitches * THREAD_PER_STITCH * cellCm * strands * waste
+    fun skeins(stitches: Int, backstitchStrandCells: Double, fabricCount: Int, strands: Int): Int {
+        val cell = 2.54 / fabricCount.coerceAtLeast(1)
+        val cm = (stitches.coerceAtLeast(0) * THREAD_PER_STITCH * cell * strands + backstitchStrandCells * BACKSTITCH_PER_CELL * cell) * WASTE
+        if (cm <= 0.0) return 0
         return ceil(cm / SKEIN_SINGLE_STRAND_CM).toInt().coerceAtLeast(1)
     }
 
-    /** Finished size in centimetres for a chart of [stitchesWide] x [stitchesHigh]. */
-    fun finishedSizeCm(stitchesWide: Int, stitchesHigh: Int, fabricCount: Int, overTwo: Boolean = false): Pair<Double, Double> {
-        val perInch = if (overTwo) fabricCount / 2.0 else fabricCount.toDouble()
-        return stitchesWide / perInch * 2.54 to stitchesHigh / perInch * 2.54
-    }
+    /** Full stitches only, as older callers counted them. */
+    fun skeins(stitches: Int, fabricCount: Int, strands: Int): Int = skeins(stitches, 0.0, fabricCount, strands)
 }

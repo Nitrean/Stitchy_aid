@@ -95,9 +95,10 @@ import androidx.compose.ui.unit.sp
 import io.github.nitrean.stitchyaid.core.color.ColorMath
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.ColorProgress
-import io.github.nitrean.stitchyaid.core.threads.SkeinCalculator
+import io.github.nitrean.stitchyaid.core.progress.History
+import io.github.nitrean.stitchyaid.core.progress.ProjectSummary
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.ChartSession
+import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import java.text.NumberFormat
@@ -119,19 +120,19 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 
     val onViewChanged = {
         val c = viewport.centerCell()
-        vm.updateView(ViewState(c.x, c.y, viewport.cellDp))
+        vm.stitching.updateView(ViewState(c.x, c.y, viewport.cellDp))
     }
 
     // The plan is worked out again after every change, a moment after the last tap.
     LaunchedEffect(session, session.version, session.highlight, session.planSettings) {
         kotlinx.coroutines.delay(150)
-        vm.refreshPlan(session)
+        vm.stitching.refreshPlan(session)
     }
     // The stitching timer counts while the Stitcher is open.
     LaunchedEffect(session) {
         while (true) {
             kotlinx.coroutines.delay(1000)
-            vm.tickTimer()
+            vm.stitching.tickTimer()
         }
     }
     if (session.noteCell >= 0) NoteDialog(vm, session)
@@ -172,7 +173,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         return
     }
 
-    AppScaffold(title = pattern.title, onBack = vm::back, onHome = null) {
+    AppScaffold(title = pattern.title, onBack = vm.nav::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= Sizes.Medium
             val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
@@ -209,7 +210,7 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         ControlButton("Panel", if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
-        ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.undo() }
+        ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.stitching.undo() }
         ControlButton("Full", Icons.Filled.Fullscreen, Modifier.fillMaxWidth()) { session.fullScreen = true }
         AreaButton(vm, session, Modifier.fillMaxWidth())
         LockButton(session, Modifier.fillMaxWidth(), short = true)
@@ -227,8 +228,8 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
     }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         ChartCanvas(
-            session, viewport, onTap = { x, y, r -> if (vm.tapChart(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm::setRotation, modifier = Modifier.fillMaxSize(),
-            swipe = true, onSwipe = { cells -> if (vm.swipeCells(cells)) buzz(false) },
+            session, viewport, onTap = { x, y, r -> if (vm.stitching.tap(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm.stitching::setRotation, modifier = Modifier.fillMaxSize(),
+            swipe = true, onSwipe = { cells -> if (vm.stitching.swipeCells(cells)) buzz(false) },
             paperLook = vm.settings.paperLook,
             types = session.visibleTypes,
             showRecent = vm.settings.showRecent,
@@ -236,12 +237,12 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             showRulers = vm.settings.showRulers,
             showCentre = vm.settings.showCentre,
             lineColor = vm.settings.lineColor,
-            onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
+            onLongPress = { x, y -> if (vm.stitching.longPress(x, y)) buzz(true) },
         )
         if (session.rotation != 0f && !session.usingTool) {
             // Turned with two fingers: one tap puts it straight again.
             LabelButton(
-                "Turned ${session.rotation.roundToInt()}° · Straighten", null, { vm.setRotation(0f) }, outlined = false,
+                "Turned ${session.rotation.roundToInt()}° · Straighten", null, { vm.stitching.setRotation(0f) }, outlined = false,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 12.dp),
             )
         }
@@ -364,7 +365,7 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
             // doesn't fit four across on a phone and the word broke into letters.
             @Suppress("UNUSED_VARIABLE") val v = session.version
-            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.undo() }
+            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.stitching.undo() }
             AreaButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
         }
@@ -426,7 +427,7 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, viewport: Chart
                     }
                     ColourListHeader(session)
                     ColourList(session, Modifier.heightIn(max = listHeight)) { open = null }
-                    LabelButton("Thread list", Icons.Filled.Inventory2, { open = null; vm.openLibrary(session.project.id) }, outlined = true)
+                    LabelButton("Thread list", Icons.Filled.Inventory2, { open = null; vm.nav.openLibrary(session.project.id) }, outlined = true)
                 }
             }
         }
@@ -534,7 +535,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
             // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
             // doesn't fit four across on a phone and the word broke into letters.
             @Suppress("UNUSED_VARIABLE") val v = session.version
-            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.undo() }
+            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.stitching.undo() }
             AreaButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
             ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
@@ -546,24 +547,19 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
 @Composable
 private fun ProgressSummary(vm: AppViewModel, session: ChartSession, compact: Boolean = false) {
     @Suppress("UNUSED_VARIABLE") val v = session.version // redraw on change
-    val t = session.tracker
     val nf = NumberFormat.getIntegerInstance()
-    val percent = (t.fractionDone * 100).toInt()
+    // The same figures as Home and the project page, following marks not saved yet.
+    val s = ProjectSummary(session.project, History.today(), session.tracker, doneAtStart = session.startDone)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        io.github.nitrean.stitchyaid.ui.home.ThinProgress(t.fractionDone)
+        io.github.nitrean.stitchyaid.ui.home.ThinProgress(s.fraction)
         Text(
-            if (compact) "$percent% done · ${nf.format(t.totalStitches - t.doneStitches)} stitches to go"
-            else "${nf.format(t.doneStitches)} of ${nf.format(t.totalStitches)} stitches done ($percent%)",
+            if (compact) "${s.percent}% done · ${nf.format(s.left)} stitches to go"
+            else "${nf.format(s.done)} of ${nf.format(s.total)} stitches done (${s.percent}%)",
             style = MaterialTheme.typography.bodyMedium,
         )
-        // Stitches done today (since the end of yesterday), as stitchers count them.
-        val thisSession = t.doneStitches - io.github.nitrean.stitchyaid.core.progress.History.doneBy(
-            session.project.history, io.github.nitrean.stitchyaid.ui.common.ProjectInfo.today() - 1,
-        ).let { if (session.project.history.isEmpty()) session.startDone else it }
-        val coloursLeft = t.colorProgress().count { it.total > 0 && !it.isFinished }
         Text(
-            if (compact) "${if (thisSession > 0) "+$thisSession today · " else ""}$coloursLeft colours to go"
-            else "${nf.format(t.totalStitches - t.doneStitches)} to go · $coloursLeft colours left" + if (thisSession != 0)  " · ${if (thisSession > 0) "+" else ""}$thisSession today" else "",
+            if (compact) "${if (s.doneToday > 0) "+${s.doneToday} today · " else ""}${s.coloursLeft} colours to go"
+            else "${nf.format(s.left)} to go · ${s.coloursLeft} colours left" + if (s.doneToday > 0) " · +${s.doneToday} today" else "",
             style = MaterialTheme.typography.bodyMedium,
         )
         TimerRow(vm, session)
@@ -589,7 +585,7 @@ private fun TimerRow(vm: AppViewModel, session: ChartSession) {
             modifier = Modifier.weight(1f).semantics { contentDescription = "Stitching time $text" },
         )
         androidx.compose.material3.OutlinedButton(
-            onClick = vm::toggleTimer,
+            onClick = vm.stitching::toggleTimer,
             modifier = Modifier.heightIn(min = 56.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
         ) {
@@ -623,7 +619,7 @@ private fun NotesList(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                 }
             }
         }
-        LabelButton("Pin a note", Icons.Filled.EditNote, { vm.startNote(); onDone() }, outlined = false)
+        LabelButton("Pin a note", Icons.Filled.EditNote, { vm.stitching.startNote(); onDone() }, outlined = false)
     }
 }
 
@@ -652,12 +648,12 @@ private fun NoteDialog(vm: AppViewModel, session: ChartSession) {
             }
         },
         confirmButton = {
-            Button(onClick = { vm.saveNote(cell, text) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Save", style = MaterialTheme.typography.labelLarge) }
+            Button(onClick = { vm.stitching.saveNote(cell, text) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Save", style = MaterialTheme.typography.labelLarge) }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (existing != null) {
-                    androidx.compose.material3.OutlinedButton(onClick = { vm.saveNote(cell, "") }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Delete", style = MaterialTheme.typography.labelLarge) }
+                    androidx.compose.material3.OutlinedButton(onClick = { vm.stitching.saveNote(cell, "") }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Delete", style = MaterialTheme.typography.labelLarge) }
                 }
                 androidx.compose.material3.OutlinedButton(onClick = { session.noteCell = -1 }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancel", style = MaterialTheme.typography.labelLarge) }
             }
@@ -672,7 +668,7 @@ internal val NOTE_YELLOW = Color(0xFFFFE680)
 private fun UndoButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     Button(
-        onClick = vm::undo,
+        onClick = vm.stitching::undo,
         enabled = session.tracker.canUndo,
         modifier = modifier.heightIn(min = 72.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
@@ -822,8 +818,8 @@ fun Swatch(rgb: Int, symbol: String, sizeDp: Int, mask: String = "") {
 
 
 private fun skeinsText(session: ChartSession, cp: ColorProgress): String {
-    val p = session.project.pattern
-    val n = SkeinCalculator.skeins(cp.remaining, p.fabricCount, p.palette[cp.color].strands)
+    // The Threads screen's figure for this colour, so the two always agree.
+    val n = session.threadNeeds.firstOrNull { it.color == cp.color }?.skeinsLeft ?: 0
     return if (n == 1) "about 1 skein" else "about $n skeins"
 }
 
