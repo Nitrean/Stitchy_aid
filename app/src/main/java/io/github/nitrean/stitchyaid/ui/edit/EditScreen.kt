@@ -80,11 +80,12 @@ fun EditScreen(vm: AppViewModel, session: EditSession) {
     AppScaffold(title = "Fix or recolour", onBack = vm::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
+            val panelWidth = if (maxWidth >= 840.dp) 400.dp else 340.dp
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     EditChart(vm, session, Modifier.weight(1f).fillMaxHeight())
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Tools(vm, session, Modifier.width(if (maxWidth >= 840.dp) 400.dp else 340.dp).fillMaxHeight())
+                    Tools(vm, session, Modifier.width(panelWidth).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
