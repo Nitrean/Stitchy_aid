@@ -51,6 +51,10 @@ fun StitchyRoot(vm: AppViewModel) {
                 val session = vm.scan
                 if (session != null) ScanScreen(vm, session) else HomeScreen(vm)
             }
+            is Screen.Edit -> {
+                val session = vm.edit
+                if (session != null && session.project.id == screen.projectId) io.github.nitrean.stitchyaid.ui.edit.EditScreen(vm, session) else HomeScreen(vm)
+            }
             is Screen.Chart -> {
                 val session = vm.chart
                 if (session != null && session.project.id == screen.projectId) ChartScreen(vm, session) else HomeScreen(vm)

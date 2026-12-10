@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
@@ -210,6 +211,11 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
                 Spacer(Modifier.width(8.dp))
                 Text("Delete", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
+        }
+        OutlinedButton(onClick = { vm.openEditor(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
+            Icon(Icons.Filled.Brush, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Fix or recolour", style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
         val context = androidx.compose.ui.platform.LocalContext.current
         OutlinedButton(onClick = { vm.shareProject(context, p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
