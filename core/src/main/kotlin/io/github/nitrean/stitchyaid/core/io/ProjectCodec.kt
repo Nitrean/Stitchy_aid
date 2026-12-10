@@ -21,7 +21,7 @@ object ProjectCodec {
         } catch (e: Exception) {
             throw PatternReadException("This project file is damaged and could not be opened.", e)
         }
-        if (env.stitchyFormat > VERSION) throw PatternReadException("This project was made by a newer version of Stitchy Aid. Please update the app.")
+        if (env.stitchyFormat > VERSION) throw PatternReadException("This project was made by a newer version of Needlework. Please update the app.")
         return env.project
     }
 }

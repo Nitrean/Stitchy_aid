@@ -22,6 +22,19 @@ jobs:
       - name: Test core
         run: ./gradlew :core:test --stacktrace
 
+      # Screen tests on the computer (Robolectric): every main screen at phone, open foldable
+      # and tablet sizes. Pictures of each are uploaded below.
+      - name: Test screens
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Upload screen pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/build/screenshots/
+          if-no-files-found: ignore
+
       # GitHub's Ubuntu runners already include the Android SDK (ANDROID_HOME is set).
       - name: Build app
         run: ./gradlew :app:assembleRelease --stacktrace

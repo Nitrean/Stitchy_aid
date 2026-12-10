@@ -72,7 +72,7 @@ class CoreTest {
 
     @Test fun oxsRoundTrip() {
         val p = OxsFormat.read(sampleOxs)
-        val again = OxsFormat.read(OxsFormat.write(p))
+        val again = OxsFormat.read(OxsWriter.write(p))
         assertEquals(p.width, again.width)
         assertTrue(p.cells.contentEquals(again.cells))
         assertEquals(p.palette.map { it.thread.code }, again.palette.map { it.thread.code })

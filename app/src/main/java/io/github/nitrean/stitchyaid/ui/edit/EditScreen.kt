@@ -1,6 +1,7 @@
 package io.github.nitrean.stitchyaid.ui.edit
 
 import androidx.compose.foundation.BorderStroke
+import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -80,8 +81,9 @@ import io.github.nitrean.stitchyaid.ui.common.LabelButton
 fun EditScreen(vm: AppViewModel, session: EditSession) {
     AppScaffold(title = "Fix or recolour", onBack = vm::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 600.dp
-            val panelWidth = if (maxWidth >= 840.dp) 400.dp else 340.dp
+            val wide = maxWidth >= Sizes.Medium
+            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
+            val toolsHeight = minOf(420.dp, maxHeight * 0.45f)
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     EditChart(vm, session, Modifier.weight(1f).fillMaxHeight())
@@ -92,7 +94,8 @@ fun EditScreen(vm: AppViewModel, session: EditSession) {
                 Column(Modifier.fillMaxSize()) {
                     EditChart(vm, session, Modifier.weight(1f).fillMaxWidth())
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Tools(vm, session, Modifier.fillMaxWidth().heightIn(max = 420.dp))
+                    // As in the Stitcher: the chart keeps at least 55 % of the height; the tools below scroll.
+                    Tools(vm, session, Modifier.fillMaxWidth().heightIn(max = toolsHeight))
                 }
             }
         }
@@ -195,10 +198,10 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
                     Swatch(e.thread.rgb, e.symbol, 44, e.symbolMask)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("${e.thread.label}  ${e.thread.name}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${e.thread.label}  ${e.thread.name}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text("${counts.getOrElse(i) { 0 }} stitches · ${e.strands} strands", style = MaterialTheme.typography.bodyMedium)
                     }
-                    OutlinedButton(onClick = { changing = i }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Change", style = MaterialTheme.typography.labelLarge) }
+                    OutlinedButton(onClick = { changing = i }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Change", style = MaterialTheme.typography.labelLarge) }
                 }
             }
             LabelButton("Add a colour", Icons.Filled.Add, { adding = true }, outlined = true)
@@ -212,7 +215,7 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
                         onClick = { session.tool = t },
                         leadingIcon = { Icon(if (t == EditTool.REMOVE_ROW || t == EditTool.ADD_ROW) Icons.Filled.TableRows else Icons.Filled.ViewColumn, contentDescription = null) },
                         label = { Text(t.label, style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 52.dp),
+                        modifier = Modifier.heightIn(min = 56.dp),
                     )
                 }
             }
@@ -238,7 +241,7 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
                         selected = p.fabricCount == n,
                         onClick = { vm.editChange { pr, now -> PatternEditor.setFabricCount(pr, n, now) } },
                         label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 52.dp),
+                        modifier = Modifier.heightIn(min = 56.dp),
                     )
                 }
             }
@@ -281,7 +284,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
                         selected = e.strands == n,
                         onClick = { vm.editChange { pr, now -> PatternEditor.setStrands(pr, index, n, now) } },
                         label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 52.dp),
+                        modifier = Modifier.heightIn(min = 56.dp),
                     )
                 }
                 if (p.palette.size > 1) {

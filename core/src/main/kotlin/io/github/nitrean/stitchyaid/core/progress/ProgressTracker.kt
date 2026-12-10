@@ -222,9 +222,19 @@ class ProgressTracker(
     val doneBackstitchCount: Int get() = pattern.backstitches.indices.count { it in doneBack }
     val doneKnotCount: Int get() = pattern.knots.indices.count { it in doneKnot }
 
-    /** True when every full, part and backstitch, knot and bead is ticked off. */
-    val everythingDone: Boolean get() = totalStitches > 0 && doneStitches >= totalStitches &&
-        donePartialCount >= pattern.partials.size && doneBackstitchCount >= pattern.backstitches.size && doneKnotCount >= pattern.knots.size
+    /**
+     * True when every full, part and backstitch, knot and bead is ticked off ("finished" in the
+     * architecture's rule D2). A pattern with no full stitches, only backstitch say, is finished
+     * when all it has is ticked; an empty pattern never is.
+     */
+    val everythingDone: Boolean get() {
+        val all = totalStitches + pattern.partials.size + pattern.backstitches.size + pattern.knots.size
+        return all > 0 && doneStitches >= totalStitches &&
+            donePartialCount >= pattern.partials.size && doneBackstitchCount >= pattern.backstitches.size && doneKnotCount >= pattern.knots.size
+    }
+
+    /** Colours whose full stitches are all done, by palette index. */
+    fun finishedColours(): Set<Int> = totals.indices.filter { totals[it] > 0 && doneCounts[it] >= totals[it] }.toSet()
 
     fun forEachDone(action: (Int) -> Unit) = done.forEach(action)
 

@@ -22,7 +22,7 @@ jobs:
     env:
       # Grows by one with every release, so Android treats each APK as an update.
       STITCHY_VERSION_CODE: ${{ github.run_number }}
-      STITCHY_VERSION_NAME: "1.1"
+      STITCHY_VERSION_NAME: "1.9"
     steps:
       - uses: actions/checkout@v5
 
@@ -51,7 +51,7 @@ jobs:
           MSG=$(git log -1 --pretty=%s)
           gh release create "$TAG" stitchy-aid.apk \
             --target "${{ github.sha }}" \
-            --title "Needlework 1.1 (build ${{ github.run_number }})" \
+            --title "Needlework ${STITCHY_VERSION_NAME} (build ${{ github.run_number }})" \
             --notes "Built from: ${MSG}
 
           Install on your tablet: download stitchy-aid.apk below and open it." \

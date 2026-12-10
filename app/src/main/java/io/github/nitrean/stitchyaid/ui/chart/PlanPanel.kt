@@ -71,7 +71,14 @@ fun PlanCard(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, o
                 return@Column
             }
             if (step == null) {
-                Text(if (session.tracker.doneStitches > 0) "All done. Well stitched!" else "Working out the plan…", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        !session.planReady -> "Working out the plan…"
+                        session.planSettings.hasArea -> "This area is done. Well stitched!"
+                        session.tracker.everythingDone -> "All done. Well stitched!"
+                        else -> "Every full stitch is done. The rest is still to tick off."
+                    },
+                    style = MaterialTheme.typography.titleMedium)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (step.color >= 0) {

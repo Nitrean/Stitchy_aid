@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -195,20 +196,26 @@ private fun ThreadRow(line: LibraryLine, ticked: Boolean, showProjects: Boolean,
             // The row handles the tap, so the box itself only shows the state.
             Checkbox(checked = ticked, onCheckedChange = null, modifier = Modifier.padding(start = 12.dp, end = 8.dp).scale(1.5f))
         }
+        // What's needed on its own line, then the box count with its buttons: side by side they
+        // didn't fit a phone and the words broke into single letters.
+        if (line.projects.isNotEmpty()) {
+            Text(
+                "Needed: ${line.skeinsLeft} of ${line.skeinsNeeded} ${if (line.skeinsNeeded == 1) "skein" else "skeins"}" +
+                    if (line.missing > 0) " · short by ${line.missing}" else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (line.missing > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                if (line.projects.isNotEmpty()) Text("Needed: ${line.skeinsLeft} of ${line.skeinsNeeded} skeins", style = MaterialTheme.typography.bodyMedium)
-                if (line.projects.isNotEmpty() && line.missing > 0) {
-                    Text("Short by ${line.missing}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                }
-            }
-            OutlinedButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.heightIn(min = 48.dp)) { Text("−", style = MaterialTheme.typography.titleMedium) }
-            Text("In my box: ${line.owned}", style = MaterialTheme.typography.titleSmall)
-            OutlinedButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("+", style = MaterialTheme.typography.titleMedium) }
+            Text("In my box", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = { onOwned(line.owned - 1) }, enabled = line.owned > 0, modifier = Modifier.heightIn(min = 56.dp)) { Text("−", style = MaterialTheme.typography.titleMedium) }
+            Text("${line.owned}", style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 40.dp))
+            OutlinedButton(onClick = { onOwned(line.owned + 1) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("+", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }
