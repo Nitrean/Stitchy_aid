@@ -52,6 +52,12 @@ class AppSettings(context: Context) {
     var showWelcome by mutableStateOf(prefs.getBoolean("showWelcome", true))
         private set
 
+    /** When the last backup was saved (milliseconds), or 0 for never. */
+    var lastBackup by mutableStateOf(prefs.getLong("lastBackup", 0L))
+        private set
+
+    fun changeLastBackup(v: Long) { lastBackup = v; prefs.edit().putLong("lastBackup", v).apply() }
+
     fun changeShowGuide(v: Boolean) { showGuide = v; prefs.edit().putBoolean("showGuide", v).apply() }
     fun changeShowNowCard(v: Boolean) { showNowCard = v; prefs.edit().putBoolean("showNowCard", v).apply() }
     fun changeShowParking(v: Boolean) { showParking = v; prefs.edit().putBoolean("showParking", v).apply() }

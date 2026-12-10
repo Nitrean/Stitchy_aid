@@ -225,7 +225,7 @@ fun ConfirmDialog(
 }
 
 @Composable
-fun NoticeDialog(title: String, text: String, onDismiss: () -> Unit) {
+fun NoticeDialog(title: String, text: String, onReport: (() -> Unit)? = null, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
@@ -233,6 +233,13 @@ fun NoticeDialog(title: String, text: String, onDismiss: () -> Unit) {
         confirmButton = {
             Button(onDismiss, modifier = Modifier.heightIn(min = Sizes.TouchTarget).width(140.dp)) {
                 Text("OK", style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = if (onReport == null) null else {
+            {
+                OutlinedButton(onReport, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                    Text("Report it", style = MaterialTheme.typography.labelLarge)
+                }
             }
         },
     )

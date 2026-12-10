@@ -50,6 +50,10 @@ import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -121,6 +125,14 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
         kotlinx.coroutines.delay(150)
         vm.refreshPlan(session)
     }
+    // The stitching timer counts while the Stitcher is open.
+    LaunchedEffect(session) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            vm.tickTimer()
+        }
+    }
+    if (session.noteCell >= 0) NoteDialog(vm, session)
     var showPlanSheet by remember { mutableStateOf(false) }
     if (session.showStartGuide) StartGuide(vm, session)
     if (showPlanSheet) PlanSheet(vm, session, viewport, onViewChanged) { showPlanSheet = false }
@@ -221,14 +233,14 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             showCentre = vm.settings.showCentre,
             onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
         )
-        if (session.rotation != 0f && !session.pickingStart && !session.selectingArea) {
+        if (session.rotation != 0f && !session.usingTool) {
             // Turned with two fingers: one tap puts it straight again.
             LabelButton(
                 "Turned ${session.rotation.roundToInt()}° · Straighten", null, { vm.setRotation(0f) }, outlined = false,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 12.dp),
             )
         }
-        if (session.pickingStart || session.selectingArea) {
+        if (session.usingTool) {
             ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(16.dp))
         } else if (session.showWelcome) {
             WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
@@ -348,7 +360,7 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             AreaButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
         }
-        FoldOutTabs(vm, session)
+        FoldOutTabs(vm, session, viewport, onViewChanged)
     }
 }
 
@@ -357,7 +369,7 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
  * underneath; picking a choice folds it away again, so the panel stays short.
  */
 @Composable
-private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: androidx.compose.ui.unit.Dp = 420.dp) {
+private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, listHeight: androidx.compose.ui.unit.Dp = 420.dp) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     var open by remember { mutableStateOf<String?>(null) }
     val pattern = session.project.pattern
@@ -372,9 +384,20 @@ private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, listHeight: and
             }
         }
         val pattern2 = session.project.pattern
-        if (pattern2.partials.isNotEmpty() || pattern2.backstitches.isNotEmpty()) {
-            FoldTab("Show stitches", typesLabel(session), Icons.Filled.Tune, open == "type" || hidesSome(session), Modifier.fillMaxWidth()) {
-                open = if (open == "type") null else "type"
+        val notes = session.project.chartNotes
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (pattern2.partials.isNotEmpty() || pattern2.backstitches.isNotEmpty() || pattern2.knots.isNotEmpty()) {
+                FoldTab("Show stitches", typesLabel(session), Icons.Filled.Tune, open == "type" || hidesSome(session), Modifier.weight(1f)) {
+                    open = if (open == "type") null else "type"
+                }
+            }
+            FoldTab("Notes", if (notes.isEmpty()) "None" else "${notes.size}", Icons.Filled.EditNote, open == "notes", Modifier.weight(1f)) {
+                open = if (open == "notes") null else "notes"
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(open == "notes") {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                NotesList(vm, session, viewport, onViewChanged, Modifier.padding(12.dp)) { open = null }
             }
         }
         androidx.compose.animation.AnimatedVisibility(open == "type") {
@@ -409,6 +432,7 @@ private fun typesIn(p: io.github.nitrean.stitchyaid.core.model.Pattern): List<St
     if (p.partials.any { StitchFilter.HALF.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }) add(StitchFilter.HALF)
     if (p.partials.any { StitchFilter.QUARTER.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, it.kind) }) add(StitchFilter.QUARTER)
     if (p.backstitches.isNotEmpty()) add(StitchFilter.BACKSTITCH)
+    if (p.knots.isNotEmpty()) add(StitchFilter.KNOT)
 }
 
 /** True when some stitch type in this pattern is hidden from the chart. */
@@ -434,6 +458,7 @@ private fun StitchTypes(session: ChartSession, modifier: Modifier, onDone: () ->
     fun left(f: StitchFilter): Int = when (f) {
         StitchFilter.FULL -> t.totalStitches - t.doneStitches
         StitchFilter.BACKSTITCH -> p.backstitches.size - t.doneBackstitchCount
+        StitchFilter.KNOT -> p.knots.size - t.doneKnotCount
         else -> p.partials.indices.count { f.allows(io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.partials[it].kind) && !t.isPartialDone(it) }
     }
     val present = typesIn(p)
@@ -503,7 +528,7 @@ private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: Ch
             LockButton(session, Modifier.weight(1f), short = true)
             ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
         }
-        FoldOutTabs(vm, session, listHeight = 300.dp)
+        FoldOutTabs(vm, session, viewport, onViewChanged, listHeight = 300.dp)
     }
 }
 
@@ -530,8 +555,107 @@ private fun ProgressSummary(vm: AppViewModel, session: ChartSession, compact: Bo
             else "${nf.format(t.totalStitches - t.doneStitches)} to go · $coloursLeft colours left" + if (thisSession != 0)  " · ${if (thisSession > 0) "+" else ""}$thisSession today" else "",
             style = MaterialTheme.typography.bodyMedium,
         )
+        TimerRow(vm, session)
     }
 }
+
+/** The stitching timer: time spent this time, with a big Pause / Go on button. */
+@Composable
+private fun TimerRow(vm: AppViewModel, session: ChartSession) {
+    val secs = session.seconds
+    val text = if (secs < 3600) "${secs / 60} minutes" else "${secs / 3600} hours ${(secs / 60) % 60} minutes"
+    val running = session.timerOn && !session.timerIdle
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Filled.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(
+            (if (secs < 3600) "${secs / 60} min" else "${secs / 3600} h ${(secs / 60) % 60} min") +
+                when {
+                    !session.timerOn -> " · paused"
+                    session.timerIdle -> " · stopped (no touch for a while)"
+                    else -> " this time"
+                },
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Stitching time $text" },
+        )
+        androidx.compose.material3.OutlinedButton(
+            onClick = vm::toggleTimer,
+            modifier = Modifier.heightIn(min = 48.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        ) {
+            Icon(if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (running) "Pause" else "Go on", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** The notes pinned to the chart: show one, delete one, or pin a new one. */
+@Composable
+private fun NotesList(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier, onDone: () -> Unit) {
+    @Suppress("UNUSED_VARIABLE") val v = session.version
+    val notes = session.project.chartNotes
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (notes.isEmpty()) Text("Pin a reminder to a square, such as \"1 strand here\".", style = MaterialTheme.typography.bodyMedium)
+        for (n in notes) {
+            Surface(shape = RoundedCornerShape(12.dp), color = NOTE_YELLOW, contentColor = Color.Black, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(n.text, style = MaterialTheme.typography.bodyLarge)
+                        Text("Column ${n.x + 1}, row ${n.y + 1}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.TextButton(onClick = {
+                        viewport.zoomToCell(n.x + 0.5f, n.y + 0.5f, COMFORTABLE_CELL_DP)
+                        onViewChanged()
+                        onDone()
+                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Show", color = Color.Black) }
+                    androidx.compose.material3.TextButton(onClick = { session.noteCell = session.project.pattern.index(n.x, n.y) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit", color = Color.Black) }
+                }
+            }
+        }
+        LabelButton("Pin a note", Icons.Filled.EditNote, { vm.startNote(); onDone() }, outlined = false)
+    }
+}
+
+/** Write (or change, or remove) the note for the square that was tapped. */
+@Composable
+private fun NoteDialog(vm: AppViewModel, session: ChartSession) {
+    val cell = session.noteCell
+    val p = session.project.pattern
+    val x = cell % p.width
+    val y = cell / p.width
+    val existing = session.project.chartNotes.firstOrNull { it.x == x && it.y == y }
+    var text by remember(cell) { mutableStateOf(existing?.text ?: "") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { session.noteCell = -1 },
+        title = { Text(if (existing == null) "New note" else "Note", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Column ${x + 1}, row ${y + 1}", style = MaterialTheme.typography.bodyMedium)
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(500) },
+                    textStyle = MaterialTheme.typography.titleMedium,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.saveNote(cell, text) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Save", style = MaterialTheme.typography.labelLarge) }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (existing != null) {
+                    androidx.compose.material3.OutlinedButton(onClick = { vm.saveNote(cell, "") }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Delete", style = MaterialTheme.typography.labelLarge) }
+                }
+                androidx.compose.material3.OutlinedButton(onClick = { session.noteCell = -1 }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Cancel", style = MaterialTheme.typography.labelLarge) }
+            }
+        },
+    )
+}
+
+/** The colour of notes on the chart and in the list, like a paper sticky note. */
+internal val NOTE_YELLOW = Color(0xFFFFE680)
 
 @Composable
 private fun UndoButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {

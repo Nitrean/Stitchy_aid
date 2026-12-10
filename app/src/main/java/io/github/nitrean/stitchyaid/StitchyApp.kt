@@ -7,5 +7,6 @@ import java.io.File
 
 class StitchyApp : Application() {
     val repository: ProjectRepository by lazy { ProjectRepository(File(filesDir, "projects")) }
+    val photos: io.github.nitrean.stitchyaid.data.PhotoStore by lazy { io.github.nitrean.stitchyaid.data.PhotoStore(File(filesDir, "photos")) }
     val updater: AppUpdater by lazy { AppUpdater(this) }
 }

@@ -7,6 +7,8 @@ import java.util.UUID
 /** What happened when a file was imported. Every message is plain language. */
 sealed interface ImportResult {
     data class Success(val project: Project) : ImportResult
+    /** A Needlework backup or saved project: merged with what's here, keeping the newer progress. */
+    data class Restore(val backup: Backup.Contents) : ImportResult
     /** A picture or PDF of a pattern: it opens in the pattern scanner, which reads the chart. */
     data class OpenInScanner(val kind: FileKind) : ImportResult
     data class NotYetSupported(val kind: FileKind) : ImportResult {
@@ -47,6 +49,9 @@ object ImportFormats {
         ImportFormat(FileKind.STITCHY_PROJECT, "Needlework backup (.stitchy)",
             "A project saved from Needlework or Stitchy Aid, with its progress",
             listOf("stitchy", "json"), listOf("application/json", "application/octet-stream")),
+        ImportFormat(FileKind.BACKUP, "Needlework backup (.needlework)",
+            "Patterns, progress, history and photos saved from Needlework on this or another device",
+            listOf("needlework", "zip"), listOf("application/zip", "application/octet-stream")),
         ImportFormat(FileKind.PATTERN_MAKER, "Pattern Maker (.xsd)",
             "Charts from Pattern Maker for Cross Stitch, version 4",
             listOf("xsd"), listOf("application/octet-stream")),
@@ -69,9 +74,11 @@ object PatternImporter {
                 FileKind.PATTERN_MAKER -> ImportResult.Success(newProject(XsdFormat.read(bytes, title), now, fileName))
                 FileKind.CSV_GRID -> ImportResult.Success(newProject(CsvGridFormat.read(bytes, title), now, fileName))
                 FileKind.STITCHY_PROJECT -> {
+                    // Keeps its id, so opening the same project saved on another device updates it instead of adding a copy.
                     val p = ProjectCodec.decode(bytes.toString(Charsets.UTF_8))
-                    ImportResult.Success(p.copy(id = UUID.randomUUID().toString(), deletedAt = null, updatedAt = now))
+                    ImportResult.Restore(Backup.Contents(listOf(p.copy(deletedAt = null)), emptyMap(), now))
                 }
+                FileKind.BACKUP -> ImportResult.Restore(Backup.read(bytes))
                 FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInScanner(kind)
                 FileKind.UNKNOWN -> ImportResult.Failed("Needlework doesn't recognise this file. Try a cross stitch pattern file, a PDF pattern or a picture.")
                 else -> ImportResult.NotYetSupported(kind)

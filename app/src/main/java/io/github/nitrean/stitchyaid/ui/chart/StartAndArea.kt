@@ -187,6 +187,7 @@ private fun StartSpot(text: String, selected: Boolean, modifier: Modifier, onCli
 @Composable
 fun ToolBanner(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     val text = when {
+        session.placingNote -> "Tap the square for the note"
         session.pickingStart -> "Tap the start square"
         session.areaCorner < 0 -> "Tap one corner"
         else -> "Tap the opposite corner"

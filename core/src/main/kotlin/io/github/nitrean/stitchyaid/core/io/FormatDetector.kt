@@ -3,6 +3,7 @@ package io.github.nitrean.stitchyaid.core.io
 /** The kinds of file the Import button can be given. */
 enum class FileKind(val friendlyName: String) {
     STITCHY_PROJECT("Needlework project"),
+    BACKUP("Needlework backup"),
     OXS("Open Cross Stitch chart"),
     CSV_GRID("colour grid spreadsheet"),
     PDF("PDF pattern"),
@@ -29,6 +30,7 @@ object FormatDetector {
         if (bytes.size > 12 && startsWith(bytes, "RIFF".toByteArray()) && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP") return FileKind.IMAGE
         if (bytes.size > 12 && String(bytes, 4, 8, Charsets.US_ASCII).let { it == "ftypheic" || it == "ftypheix" || it == "ftypmif1" || it == "ftypavif" }) return FileKind.IMAGE
 
+        if (Backup.isBackup(bytes)) return FileKind.BACKUP
         if (XsdFormat.isXsd(bytes)) return FileKind.PATTERN_MAKER
 
         val head = textHead(bytes)
@@ -49,6 +51,7 @@ object FormatDetector {
             "png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif" -> FileKind.IMAGE
             "pdf" -> FileKind.PDF
             "stitchy" -> FileKind.STITCHY_PROJECT
+            "needlework" -> FileKind.BACKUP
             else -> FileKind.UNKNOWN
         }
     }

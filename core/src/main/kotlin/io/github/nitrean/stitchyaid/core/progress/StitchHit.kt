@@ -7,8 +7,8 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-/** The three kinds of stitch a tap can tick off. */
-enum class StitchKind { FULL, PARTIAL, BACKSTITCH }
+/** The kinds of stitch a tap can tick off. */
+enum class StitchKind { FULL, PARTIAL, BACKSTITCH, KNOT }
 
 /**
  * The stitch types the chart can show. The stitcher picks one or more; the others are hidden from
@@ -19,11 +19,13 @@ enum class StitchFilter(val label: String) {
     FULL("Full"),
     HALF("Half"),
     QUARTER("Quarter"),
-    BACKSTITCH("Backstitch");
+    BACKSTITCH("Backstitch"),
+    KNOT("Knots & beads");
 
     fun allows(kind: StitchKind, part: PartialKind? = null): Boolean = when (this) {
         FULL -> kind == StitchKind.FULL
         BACKSTITCH -> kind == StitchKind.BACKSTITCH
+        KNOT -> kind == StitchKind.KNOT
         HALF -> kind == StitchKind.PARTIAL && part != null && part.isHalf()
         QUARTER -> kind == StitchKind.PARTIAL && part != null && !part.isHalf()
     }
@@ -35,6 +37,7 @@ enum class StitchFilter(val label: String) {
         fun typeOf(kind: StitchKind, part: PartialKind? = null): StitchFilter = when (kind) {
             StitchKind.FULL -> FULL
             StitchKind.BACKSTITCH -> BACKSTITCH
+            StitchKind.KNOT -> KNOT
             StitchKind.PARTIAL -> if (part != null && part.isHalf()) HALF else QUARTER
         }
 
@@ -47,7 +50,7 @@ enum class StitchFilter(val label: String) {
 
 private fun PartialKind.isHalf() = this == PartialKind.HALF_FORWARD || this == PartialKind.HALF_BACK
 
-/** One stitch on the chart: a full cell, a part stitch or a backstitch line, by its index. */
+/** One stitch on the chart: a full cell, a part stitch, a backstitch line or a knot or bead, by its index. */
 data class StitchHit(val kind: StitchKind, val index: Int, val color: Int)
 
 /** Works out which stitch a tap meant, from where in the cell the finger landed. */
@@ -65,6 +68,18 @@ object StitchHits {
         val full = StitchFilter.FULL in types
         // With full stitches hidden, the reach is generous: anywhere near a line is close enough.
         val reach = if (!full) max(lineReach, WIDE_LINE_REACH) else lineReach
+        if (StitchFilter.KNOT in types && pattern.knots.isNotEmpty()) {
+            // Knots and beads are small dots on the chart: one near the finger wins over everything else.
+            val knotReach = if (!full) max(KNOT_REACH, WIDE_LINE_REACH) else KNOT_REACH
+            var best = -1
+            var bestDist = Float.MAX_VALUE
+            pattern.knots.forEachIndexed { i, k ->
+                if (color >= 0 && k.color != color) return@forEachIndexed
+                val d = hypot(fx - k.x, fy - k.y)
+                if (d < bestDist) { bestDist = d; best = i }
+            }
+            if (best >= 0 && bestDist <= knotReach) return StitchHit(StitchKind.KNOT, best, pattern.knots[best].color)
+        }
         if (StitchFilter.BACKSTITCH in types) {
             var bestLine = -1
             var bestDist = Float.MAX_VALUE
@@ -112,6 +127,18 @@ object StitchHits {
                 if (pattern.index(p.x, p.y) in set && (color < 0 || p.color == color) && StitchFilter.shows(types, StitchKind.PARTIAL, p.kind)) out += StitchHit(StitchKind.PARTIAL, i, p.color)
             }
         }
+        if (StitchFilter.KNOT in types) {
+            pattern.knots.forEachIndexed { i, k ->
+                if (color >= 0 && k.color != color) return@forEachIndexed
+                val kx = floor(k.x - 0.001f).toInt().coerceAtLeast(0)
+                val ky = floor(k.y - 0.001f).toInt().coerceAtLeast(0)
+                // A knot on a grid corner touches up to four squares; any of them counts.
+                val near = listOf(kx to ky, kx + 1 to ky, kx to ky + 1, kx + 1 to ky + 1)
+                if (near.any { (nx, ny) -> pattern.inBounds(nx, ny) && pattern.index(nx, ny) in set && (nx <= k.x && k.x <= nx + 1 && ny <= k.y && k.y <= ny + 1) }) {
+                    out += StitchHit(StitchKind.KNOT, i, k.color)
+                }
+            }
+        }
         if (StitchFilter.BACKSTITCH in types) {
             pattern.backstitches.forEachIndexed { i, b ->
                 if (color >= 0 && b.color != color) return@forEachIndexed
@@ -126,6 +153,8 @@ object StitchHits {
     }
 
     private const val WIDE_LINE_REACH = 0.7f
+    /** How close, in squares, a tap must be to a knot or bead to tick it. */
+    private const val KNOT_REACH = 0.3f
 
     /** Where in its cell a part stitch sits, as a fraction of the cell. Halves sit in the middle. */
     fun centreOf(kind: PartialKind): Pair<Float, Float> = when (kind) {

@@ -47,6 +47,10 @@ import io.github.nitrean.stitchyaid.ui.common.SectionTitle
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.Fold
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Route
@@ -71,6 +75,12 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 fun SettingsScreen(vm: AppViewModel) {
     val s = vm.settings
+    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument(io.github.nitrean.stitchyaid.core.io.Backup.MIME),
+    ) { uri -> if (uri != null) vm.writeBackup(uri) }
+    val openBackup = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) vm.importFile(uri) }
     AppScaffold(title = "Settings", onBack = vm::back, onHome = null) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
@@ -104,12 +114,27 @@ fun SettingsScreen(vm: AppViewModel) {
                     }
                     SwitchRow("Chart like the printed page", Icons.Filled.GridOn, s.paperLook, s::changePaperLook)
                 }
+                val last = s.lastBackup
+                Fold("Backup", Icons.Filled.Backup, value = if (last == 0L) "Never saved" else "Last saved " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(last))) {
+                    Text(
+                        "One file with every pattern, your progress, time, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there. Opening it again later brings the newer progress across.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backupName()) }, outlined = false, modifier = Modifier.fillMaxWidth())
+                    LabelButton("Open a backup", Icons.Filled.FolderOpen, { openBackup.launch(arrayOf("*/*")) }, outlined = true, modifier = Modifier.fillMaxWidth())
+                }
                 Fold("Free patterns", Icons.Outlined.Spa) {
                     LabelButton("Open free patterns", Icons.Outlined.Spa, vm::openDemos, outlined = true)
                 }
                 UpdatePanel()
                 Fold("About", Icons.Filled.Info) {
                     Text("Needlework · free and open source (GNU GPL) · no adverts, accounts or subscriptions", style = MaterialTheme.typography.bodyMedium)
+                    val context = LocalContext.current
+                    LabelButton("Report a problem or idea", Icons.Filled.BugReport, {
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Nitrean/Stitchy_aid/issues/new")))
+                        }
+                    }, outlined = true)
                 }
                 Spacer(Modifier.size(24.dp))
             }
