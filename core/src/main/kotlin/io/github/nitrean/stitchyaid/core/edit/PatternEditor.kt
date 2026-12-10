@@ -1,6 +1,7 @@
 package io.github.nitrean.stitchyaid.core.edit
 
 import io.github.nitrean.stitchyaid.core.model.PaletteEntry
+import io.github.nitrean.stitchyaid.core.model.PartialKind as K
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ThreadColor
@@ -253,6 +254,49 @@ object PatternEditor {
             chartNotes = notes,
             plan = plan,
             view = io.github.nitrean.stitchyaid.core.model.ViewState(rotation = project.view.rotation),
+        )
+    }
+
+    /**
+     * Mirrors the whole pattern left to right ([leftRight]) or upside down, for example to stitch the
+     * other half of a symmetrical piece. Progress, notes and part stitches turn with it.
+     */
+    fun mirror(project: Project, leftRight: Boolean, now: Long): Project {
+        val p = project.pattern
+        val w = p.width
+        val h = p.height
+        fun cellMap(i: Int): Int { val x = i % w; val y = i / w; return if (leftRight) y * w + (w - 1 - x) else (h - 1 - y) * w + x }
+        val cells = IntArray(p.cells.size)
+        for (i in p.cells.indices) cells[cellMap(i)] = p.cells[i]
+        val oldDone = CellSet(project.doneCells)
+        val done = CellSet()
+        oldDone.forEach { if (it in p.cells.indices) done.set(cellMap(it), true) }
+        fun flipKind(k: io.github.nitrean.stitchyaid.core.model.PartialKind): io.github.nitrean.stitchyaid.core.model.PartialKind {
+            return when (k) {
+                K.HALF_FORWARD -> K.HALF_BACK
+                K.HALF_BACK -> K.HALF_FORWARD
+                K.QUARTER_TOP_LEFT -> if (leftRight) K.QUARTER_TOP_RIGHT else K.QUARTER_BOTTOM_LEFT
+                K.QUARTER_TOP_RIGHT -> if (leftRight) K.QUARTER_TOP_LEFT else K.QUARTER_BOTTOM_RIGHT
+                K.QUARTER_BOTTOM_LEFT -> if (leftRight) K.QUARTER_BOTTOM_RIGHT else K.QUARTER_TOP_LEFT
+                K.QUARTER_BOTTOM_RIGHT -> if (leftRight) K.QUARTER_BOTTOM_LEFT else K.QUARTER_TOP_RIGHT
+            }
+        }
+        val partials = p.partials.map { if (leftRight) it.copy(x = w - 1 - it.x, kind = flipKind(it.kind)) else it.copy(y = h - 1 - it.y, kind = flipKind(it.kind)) }
+        val backs = p.backstitches.map { if (leftRight) it.copy(x1 = w - it.x1, x2 = w - it.x2) else it.copy(y1 = h - it.y1, y2 = h - it.y2) }
+        val knots = p.knots.map { if (leftRight) it.copy(x = w - it.x) else it.copy(y = h - it.y) }
+        val notes = project.chartNotes.map { if (leftRight) it.copy(x = w - 1 - it.x) else it.copy(y = h - 1 - it.y) }
+        val plan = project.plan.let { s ->
+            s.copy(
+                startX = if (leftRight && s.startX >= 0) w - 1 - s.startX else s.startX,
+                startY = if (!leftRight && s.startY >= 0) h - 1 - s.startY else s.startY,
+                area = null, focus = null, skipped = emptyList(),
+            )
+        }
+        return project.withPattern(p.with(cells = cells, partials = partials, backstitches = backs, knots = knots), now).copy(
+            doneCells = done.toWords(),
+            recentCells = project.recentCells.filter { it in p.cells.indices }.map { cellMap(it) },
+            chartNotes = notes,
+            plan = plan,
         )
     }
 

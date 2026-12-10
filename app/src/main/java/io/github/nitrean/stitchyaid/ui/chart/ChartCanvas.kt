@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
@@ -60,20 +62,35 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Pre-computed colours for drawing one pattern quickly. */
-private class ChartPalette(pattern: Pattern, paper: Boolean) {
+private class ChartPalette(pattern: Pattern, paper: Boolean, val dark: Boolean = false, lineArgb: Int = 0) {
+    /** In the dark the chart is dark too: dark fabric, deep thread shades, light grid lines. */
+    private val night = dark && !paper
+    private fun todoOf(rgb: Int): Int = if (night) shade(rgb, 0.55f) else ColorMath.tint(rgb, 0.55f)
+    val dim = if (night) Color(0xFF2C2C2C) else DIM
+    val dimArgb = if (night) 0xFF2C2C2C.toInt() else Overview.DIM_ARGB
+    /** The thick lines every 10, in the colour picked in Settings (or the usual dark grey, light in the dark). */
+    val gridThick = when {
+        lineArgb != 0 -> Color(0xFF000000.toInt() or lineArgb)
+        night -> Color(0xFFE0E0E0)
+        else -> GRID_THICK
+    }
+    val gridThin = if (night) Color(0x66FFFFFF) else GRID_THIN
+    val veil = if (night) Color(0xAA101410) else AREA_VEIL
+    val rulerBg = if (night) Color(0xEE1E1E1E) else RULER_BG
+    val rulerText = if (night) android.graphics.Color.WHITE else android.graphics.Color.BLACK
     /** Finished stitches: the real thread colour, so the chart looks like the stitched fabric. */
     val done = pattern.palette.map { Color(0xFF000000.toInt() or it.thread.rgb) }
     /** Not yet stitched: white like a printed chart, or a pale version of the thread so the symbol stands out. */
-    val todoArgb = pattern.palette.map { if (paper) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.55f) }
+    val todoArgb = pattern.palette.map { if (paper) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() or todoOf(it.thread.rgb) }
     val todo = todoArgb.map { Color(it) }
     /** Not-yet-stitched squares of the colour picked on its own: they must stand out from everything else. */
     /** Part stitches still to do: always a pale thread colour, as they have no symbol of their own. */
-    val partTodo = pattern.palette.map { Color(0xFF000000.toInt() or ColorMath.tint(it.thread.rgb, 0.45f)) }
+    val partTodo = pattern.palette.map { Color(0xFF000000.toInt() or if (night) shade(it.thread.rgb, 0.45f) else ColorMath.tint(it.thread.rgb, 0.45f)) }
     val picked = if (paper) pattern.palette.map { PICKED } else todo
     val doneArgb = pattern.palette.map { 0xFF000000.toInt() or it.thread.rgb }
     /** Symbol colour that reads best on the not-yet-stitched background. */
     val symbolColor = pattern.palette.map {
-        if (paper || ColorMath.luminance(ColorMath.tint(it.thread.rgb, 0.55f)) > 0.35) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        if (paper || ColorMath.luminance(todoOf(it.thread.rgb)) > 0.35) android.graphics.Color.BLACK else android.graphics.Color.WHITE
     }
     /** The designer's own symbols, copied from the chart, as pictures drawn in [symbolColor]; null where there is none. */
     val masks: List<Bitmap?> = pattern.palette.map { e ->
@@ -83,8 +100,9 @@ private class ChartPalette(pattern: Pattern, paper: Boolean) {
             Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).extractAlpha()
         }
     }
-    val fabric = Color(0xFF000000.toInt() or pattern.fabricColor)
-    val fabricArgb = 0xFF000000.toInt() or pattern.fabricColor
+    private val fabricRgb = if (night && ColorMath.luminance(pattern.fabricColor) > 0.5) 0x1E1E1E else pattern.fabricColor
+    val fabric = Color(0xFF000000.toInt() or fabricRgb)
+    val fabricArgb = 0xFF000000.toInt() or fabricRgb
 }
 
 /** A 1-pixel-per-stitch picture of the whole chart, used when zoomed far out. */
@@ -102,7 +120,7 @@ private class Overview(val pattern: Pattern) {
             val c = pattern.cells[i]
             px[i] = when {
                 c < 0 || hideFull -> palette.fabricArgb
-                highlight >= 0 && c != highlight -> DIM_ARGB
+                highlight >= 0 && c != highlight -> palette.dimArgb
                 tracker.isDone(i) -> palette.doneArgb[c]
                 else -> palette.todoArgb[c]
             }
@@ -121,6 +139,12 @@ private class Overview(val pattern: Pattern) {
 }
 
 private val DIM = Color(0xFFEDEDED)
+
+/** Mixes [rgb] towards near-black by [amount], for not-yet-stitched squares on the dark chart. */
+private fun shade(rgb: Int, amount: Float): Int {
+    fun m(c: Int) = (c + (24 - c) * amount).toInt().coerceIn(0, 255)
+    return ColorMath.rgb(m(ColorMath.red(rgb)), m(ColorMath.green(rgb)), m(ColorMath.blue(rgb)))
+}
 /** Squares of the picked colour still to stitch, on the white printed-chart look. */
 private val PICKED = Color(0xFFFFE07A)
 private val GRID_THIN = Color(0x55000000)
@@ -159,13 +183,16 @@ fun ChartCanvas(
     types: Set<io.github.nitrean.stitchyaid.core.progress.StitchFilter> = io.github.nitrean.stitchyaid.core.progress.StitchFilter.EVERY,
     /** A long press on a stitch, at ([x], [y]) in squares. */
     onLongPress: (x: Float, y: Float) -> Unit = { _, _ -> },
+    /** The colour of the thick lines every 10 (0xRRGGBB), or 0 for the usual. */
+    lineColor: Int = 0,
     /** In swipe mode one finger marks the stitches it passes over; two fingers still move the chart. */
     swipe: Boolean = false,
     onSwipe: (IntArray) -> Unit = {},
 ) {
     val pattern = session.project.pattern
-    val palette = remember(pattern, paperLook) { ChartPalette(pattern, paperLook) }
-    val overview = remember(pattern, paperLook) { Overview(pattern) }
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val palette = remember(pattern, paperLook, dark, lineColor) { ChartPalette(pattern, paperLook, dark, lineColor) }
+    val overview = remember(pattern, palette) { Overview(pattern) }
     val maskPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val maskRect = remember { android.graphics.RectF() }
     val symbolPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD } }
@@ -355,7 +382,7 @@ fun ChartCanvas(
                 drawPartials(pattern, tracker, palette, highlight, scale, ox, oy, types)
             }
 
-            if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
+            if (scale >= 6f) drawGrid(pattern, palette, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
             drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, types)
             // Notes: a small yellow tab in the top-right corner of the square.
             if (scale >= 6f) for (n in session.project.chartNotes) {
@@ -451,10 +478,10 @@ fun ChartCanvas(
                 val l = ox + a[0] * scale; val t = oy + a[1] * scale
                 val r = ox + (a[2] + 1) * scale; val b = oy + (a[3] + 1) * scale
                 val cl = ox; val ct = oy; val cr = ox + pattern.width * scale; val cb = oy + pattern.height * scale
-                drawRect(AREA_VEIL, Offset(cl, ct), Size(cr - cl, max(0f, t - ct)))
-                drawRect(AREA_VEIL, Offset(cl, b), Size(cr - cl, max(0f, cb - b)))
-                drawRect(AREA_VEIL, Offset(cl, t), Size(max(0f, l - cl), b - t))
-                drawRect(AREA_VEIL, Offset(r, t), Size(max(0f, cr - r), b - t))
+                drawRect(palette.veil, Offset(cl, ct), Size(cr - cl, max(0f, t - ct)))
+                drawRect(palette.veil, Offset(cl, b), Size(cr - cl, max(0f, cb - b)))
+                drawRect(palette.veil, Offset(cl, t), Size(max(0f, l - cl), b - t))
+                drawRect(palette.veil, Offset(r, t), Size(max(0f, cr - r), b - t))
                 drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(7f, scale * 0.24f)))
                 drawRect(AREA, Offset(l, t), Size(r - l, b - t), style = Stroke(width = max(4f, scale * 0.14f)))
             }
@@ -487,7 +514,7 @@ fun ChartCanvas(
                 drawCircle(AREA, max(6f, scale * 0.25f), Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
             }
 
-            if (showRulers && rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
+            if (showRulers && rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, palette, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
         }
     }
 }
@@ -527,7 +554,7 @@ private fun DrawScope.drawCells(
             val c = pattern.cells[i]
             if (c < 0) continue
             val color = when {
-                highlight >= 0 && c != highlight -> DIM
+                highlight >= 0 && c != highlight -> palette.dim
                 tracker.isDone(i) -> palette.done[c]
                 highlight >= 0 -> palette.picked[c]
                 else -> palette.todo[c]
@@ -549,7 +576,7 @@ private fun DrawScope.drawPartials(
         if (!io.github.nitrean.stitchyaid.core.progress.StitchFilter.shows(types, io.github.nitrean.stitchyaid.core.progress.StitchKind.PARTIAL, p.kind)) continue
         // Like full stitches: pale until ticked off, then the real thread colour.
         val color = when {
-            highlight >= 0 && p.color != highlight -> DIM
+            highlight >= 0 && p.color != highlight -> palette.dim
             tracker.isPartialDone(i) -> palette.done[p.color]
             else -> palette.partTodo[p.color]
         }
@@ -566,7 +593,7 @@ private fun DrawScope.drawPartials(
     }
 }
 
-private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, tens: Boolean, centre: Boolean) {
+private fun DrawScope.drawGrid(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, tens: Boolean, centre: Boolean) {
     val top = oy + y0 * scale
     val bottom = oy + (y1 + 1) * scale
     val left = ox + x0 * scale
@@ -576,12 +603,12 @@ private fun DrawScope.drawGrid(pattern: Pattern, scale: Float, ox: Float, oy: Fl
     for (x in x0..x1 + 1) {
         val px = ox + x * scale
         val major = tens && (x % 10 == 0 || x == pattern.width)
-        drawLine(if (major) GRID_THICK else GRID_THIN, Offset(px, top), Offset(px, bottom), strokeWidth = if (major) thick else thin)
+        drawLine(if (major) palette.gridThick else palette.gridThin, Offset(px, top), Offset(px, bottom), strokeWidth = if (major) thick else thin)
     }
     for (y in y0..y1 + 1) {
         val py = oy + y * scale
         val major = tens && (y % 10 == 0 || y == pattern.height)
-        drawLine(if (major) GRID_THICK else GRID_THIN, Offset(left, py), Offset(right, py), strokeWidth = if (major) thick else thin)
+        drawLine(if (major) palette.gridThick else palette.gridThin, Offset(left, py), Offset(right, py), strokeWidth = if (major) thick else thin)
     }
     // A small mark at the centre of the pattern, as on paper charts.
     if (!centre) return
@@ -606,7 +633,7 @@ private fun DrawScope.drawBackstitches(
         val dashes = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(max(6f, scale * 0.3f), max(4f, scale * 0.18f)))
         if (lines) for ((i, b) in pattern.backstitches.withIndex()) {
             val done = tracker.isBackstitchDone(i)
-            val color = if (highlight >= 0 && b.color != highlight) DIM else palette.done[b.color]
+            val color = if (highlight >= 0 && b.color != highlight) palette.dim else palette.done[b.color]
             val a = Offset(ox + b.x1 * scale, oy + b.y1 * scale)
             val e = Offset(ox + b.x2 * scale, oy + b.y2 * scale)
             if (done) {
@@ -619,7 +646,7 @@ private fun DrawScope.drawBackstitches(
         // Knots and beads still to do are rings; once ticked off they are filled with the thread colour.
         val knots = io.github.nitrean.stitchyaid.core.progress.StitchFilter.KNOT in types
         if (knots) for ((i, k) in pattern.knots.withIndex()) {
-            val color = if (highlight >= 0 && k.color != highlight) DIM else palette.done[k.color]
+            val color = if (highlight >= 0 && k.color != highlight) palette.dim else palette.done[k.color]
             val center = Offset(ox + k.x * scale, oy + k.y * scale)
             val radius = max(4f, scale * if (k.kind == KnotKind.BEAD) 0.3f else 0.24f) * if (bold) 1.4f else 1f
             if (tracker.isKnotDone(i)) {
@@ -635,11 +662,12 @@ private fun DrawScope.drawBackstitches(
 }
 
 /** Row and column numbers every 10 stitches, along the top and left edges of the screen. */
-private fun DrawScope.drawRulers(pattern: Pattern, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, paint: Paint) {
+private fun DrawScope.drawRulers(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, paint: Paint) {
+    paint.color = palette.rulerText
     val band = 30f * density
     paint.textSize = 16f * density
-    drawRect(RULER_BG, Offset.Zero, Size(size.width, band))
-    drawRect(RULER_BG, Offset.Zero, Size(band, size.height))
+    drawRect(palette.rulerBg, Offset.Zero, Size(size.width, band))
+    drawRect(palette.rulerBg, Offset.Zero, Size(band, size.height))
     val canvas = drawContext.canvas.nativeCanvas
     val baseline = band / 2f - (paint.ascent() + paint.descent()) / 2f
     var x = ((x0 + 9) / 10) * 10

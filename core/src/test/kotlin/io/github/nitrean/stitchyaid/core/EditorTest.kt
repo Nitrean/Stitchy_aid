@@ -108,3 +108,38 @@ class EditorTest {
         assertEquals(-1, c.pattern.cells[4])
     }
 }
+
+class MirrorAndFabricTest {
+    @Test fun mirrorKeepsProgressAndTurnsPartStitches() {
+        val pal = listOf(PaletteEntry(ThreadColor("DMC", "310", "Black", 0), "X"))
+        val p = Pattern("M", 3, 2, pal, intArrayOf(0, -1, -1, 0, 0, -1),
+            partials = listOf(PartialStitch(2, 0, PartialKind.QUARTER_TOP_LEFT, 0), PartialStitch(1, 1, PartialKind.HALF_FORWARD, 0)),
+            backstitches = listOf(Backstitch(0f, 0f, 1f, 1f, 0)), knots = listOf(Knot(0.5f, 2f, 0)))
+        val t = ProgressTracker(p)
+        t.mark(intArrayOf(0), true)
+        val proj = t.writeTo(PatternImporter.newProject(p, 0L), 1L)
+        val m = PatternEditor.mirror(proj, leftRight = true, now = 2L)
+        assertEquals(listOf(-1, -1, 0, -1, 0, 0), m.pattern.cells.toList())
+        assertTrue(ProgressTracker(m).isDone(2))
+        assertEquals(PartialKind.QUARTER_TOP_RIGHT, m.pattern.partials[0].kind)
+        assertEquals(0, m.pattern.partials[0].x)
+        assertEquals(PartialKind.HALF_BACK, m.pattern.partials[1].kind)
+        assertEquals(3f, m.pattern.backstitches[0].x1)
+        assertEquals(2.5f, m.pattern.knots[0].x)
+        // Twice gives the pattern back.
+        val back = PatternEditor.mirror(m, leftRight = true, now = 3L)
+        assertEquals(p.cells.toList(), back.pattern.cells.toList())
+        val up = PatternEditor.mirror(proj, leftRight = false, now = 2L)
+        assertEquals(listOf(0, 0, -1, 0, -1, -1), up.pattern.cells.toList())
+        assertEquals(PartialKind.QUARTER_BOTTOM_LEFT, up.pattern.partials[0].kind)
+    }
+
+    @Test fun fabricSize() {
+        val s = io.github.nitrean.stitchyaid.core.threads.FabricCalculator.size(140, 70, 14, false, 5.0)
+        assertEquals(25.5, s.designCmW) // 10 inches = 25.4 cm, rounded up
+        assertEquals(13.0, s.designCmH)
+        assertEquals(35.5, s.fabricCmW)
+        val e = io.github.nitrean.stitchyaid.core.threads.FabricCalculator.size(140, 70, 28, true, 5.0)
+        assertEquals(s, e)
+    }
+}

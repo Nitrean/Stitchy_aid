@@ -112,6 +112,12 @@ fun SettingsScreen(vm: AppViewModel) {
                         for (t in ThemeChoice.entries) Chip(t.label, s.theme == t) { s.changeTheme(t) }
                     }
                     SwitchRow("Chart like the printed page", Icons.Filled.GridOn, s.paperLook, s::changePaperLook)
+                    Text("Lines every 10", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((name, rgb) in listOf("Usual" to 0, "Black" to 0x010101, "Blue" to 0x1565C0, "Red" to 0xC62828, "Green" to 0x2E7D32, "Orange" to 0xEF6C00)) {
+                            Chip(name, s.lineColor == rgb) { s.changeLineColor(rgb) }
+                        }
+                    }
                 }
                 val last = s.lastBackup
                 Fold("Backup", Icons.Filled.Backup, value = if (last == 0L) "Never saved" else "Last saved " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(last))) {

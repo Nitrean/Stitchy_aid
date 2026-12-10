@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TableRows
@@ -214,6 +215,13 @@ private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
                         modifier = Modifier.heightIn(min = 52.dp),
                     )
                 }
+            }
+        }
+        Fold("Mirror", Icons.Filled.Flip, value = "Left to right, or upside down") {
+            Text("For the other half of a mirrored design. Your progress turns with it.", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabelButton("Left ↔ right", null, { vm.editChange { pr, now -> PatternEditor.mirror(pr, leftRight = true, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
+                LabelButton("Upside down", null, { vm.editChange { pr, now -> PatternEditor.mirror(pr, leftRight = false, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
             }
         }
         Fold("Pattern", Icons.Filled.Info, value = "${p.title} · ${p.fabricCount}-count") {

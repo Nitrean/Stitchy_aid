@@ -5,6 +5,14 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.9
+
+- **Dark chart.** In dark mode the chart is dark too: dark fabric, deep thread shades and light grid lines, easy on the eyes in the evening. ("Chart like the printed page" keeps it white.)
+- **Lines every 10 in your colour.** Settings → Look: usual, black, blue, red, green or orange.
+- **Mirror a pattern** left to right or upside down (Fix or recolour → Mirror), with your progress turned too.
+- **Fabric calculator.** On a pattern's page: the finished size and the fabric to cut, for Aida or linen and evenweave over two, any count, with a margin for framing, in centimetres or inches.
+- **Threads in your sewing box.** The Threads screen (formerly Thread reminder) keeps how many skeins of each thread you have, shows what's needed and what you're short of, and copies a shopping list. A pattern's page warns when you're short of a thread it still needs.
+
 ## Version 1.8
 
 - **Fix or recolour.** On a pattern's page, "Fix or recolour" puts right a pattern that was read wrongly, or swaps threads. Give a colour another DMC thread, another symbol or a different number of strands; merge two colours that are really one thread (a symbol read twice); paint or clear squares with a tap or a swipe; pick a colour from the chart; remove a row or column repeated where two pages overlap, or add a missing one; change the name and fabric count. Every change keeps your progress and is saved at once, and Undo takes it back. Needlework is still not a design program: there is no blank canvas.

@@ -80,6 +80,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
@@ -336,6 +337,8 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
     TimeAndFinish(p, facts)
     if (facts.firstDay != null) StitchingCalendar(p, facts)
     Photos(vm, p)
+    ThreadsShort(vm, p)
+    FabricSize(p)
     Fold("Numbers", Icons.Filled.Insights, value = "${nf.format(facts.days)} days stitched · ${nf.format(facts.streak)} in a row") {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
         val m = Modifier.weight(1f).widthIn(min = 140.dp)
@@ -452,6 +455,59 @@ private fun StitchingCalendar(p: Project, facts: ProjectFacts) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** A warning when the sewing box is short of a thread this pattern still needs. */
+@Composable
+private fun ThreadsShort(vm: AppViewModel, p: Project) {
+    val owned = vm.owned
+    val short = remember(p, owned) { io.github.nitrean.stitchyaid.core.threads.ThreadUsage.library(listOf(p), owned).filter { it.projects.isNotEmpty() && it.missing > 0 } }
+    if (short.isEmpty()) return
+    Panel(modifier = Modifier.fillMaxWidth(), onClick = { vm.openLibrary(p.id) }, color = MaterialTheme.colorScheme.errorContainer) {
+        Text("Short of ${short.size} ${if (short.size == 1) "thread" else "threads"}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(
+            short.take(6).joinToString(", ") { "${it.thread.label} × ${it.missing}" } + if (short.size > 6) "…" else "",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+        Text("Tap to see your threads.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+    }
+}
+
+/** How big the finished piece is and how much fabric to cut, for any fabric. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun FabricSize(p: Project) {
+    var count by remember(p.id) { mutableStateOf(p.pattern.fabricCount) }
+    var overTwo by remember(p.id) { mutableStateOf(false) }
+    var margin by remember(p.id) { mutableStateOf(5.0) }
+    var inches by remember { mutableStateOf(java.util.Locale.getDefault().country in setOf("US", "LR", "MM")) }
+    val s = io.github.nitrean.stitchyaid.core.threads.FabricCalculator.size(p.pattern.width, p.pattern.height, count, overTwo, margin)
+    fun f(cm: Double, inch: Double) = if (inches) "%.1f in".format(inch) else "%.1f cm".format(cm)
+    val fabricText = "${f(s.fabricCmW, s.fabricInW)} × ${f(s.fabricCmH, s.fabricInH)}"
+    Fold("Fabric", Icons.Filled.Straighten, value = "Cut $fabricText") {
+        Text("Finished size ${f(s.designCmW, s.designInW)} × ${f(s.designCmH, s.designInH)}", style = MaterialTheme.typography.titleMedium)
+        Text("Fabric to cut $fabricText", style = MaterialTheme.typography.titleMedium)
+        Text("Count", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in listOf(11, 14, 16, 18, 22, 25, 28, 32, 36)) FilterChip(
+                selected = count == n, onClick = { count = n },
+                label = { Text("$n", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp),
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !overTwo, onClick = { overTwo = false }, label = { Text("Aida, over one", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
+            FilterChip(selected = overTwo, onClick = { overTwo = true }, label = { Text("Linen or evenweave, over two", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
+        }
+        Text("Margin on each side", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val options = if (inches) listOf(2.0, 3.0, 4.0).map { it * 2.54 to "${it.toInt()} in" } else listOf(5.0, 7.5, 10.0).map { it to "${if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()} cm" }
+            for ((cm, label) in options) FilterChip(
+                selected = kotlin.math.abs(margin - cm) < 0.01, onClick = { margin = cm },
+                label = { Text(label, style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp),
+            )
+            FilterChip(selected = inches, onClick = { inches = !inches; margin = if (inches) 3 * 2.54 else 7.5 }, label = { Text("Inches", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
         }
     }
 }
