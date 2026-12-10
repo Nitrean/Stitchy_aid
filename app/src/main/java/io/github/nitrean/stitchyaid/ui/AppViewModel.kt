@@ -17,6 +17,7 @@ import io.github.nitrean.stitchyaid.core.io.ImportResult
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.ViewState
+import io.github.nitrean.stitchyaid.core.progress.Milestones
 import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.core.plan.PlanSettings
 import io.github.nitrean.stitchyaid.core.plan.PlanStep
@@ -127,6 +128,9 @@ class ChartSession(project: Project) {
     var planSettings by mutableStateOf(project.plan)
     var plan by mutableStateOf<List<PlanStep>>(emptyList())
         internal set
+    /** False until the plan has been worked out once, so an empty plan isn't mistaken for "all done". */
+    var planReady by mutableStateOf(false)
+        internal set
     /** Show the current step and the next stitches on the chart. */
     var showPlan by mutableStateOf(true)
     /** The next tap on the chart sets where the plan starts instead of marking a stitch. */
@@ -152,8 +156,8 @@ class ChartSession(project: Project) {
 
     /** "Well done" for a finished pattern (big) or a finished colour (small), or null. */
     var cheer by mutableStateOf<Cheer?>(null)
-    internal var finishedColours: Set<Int> = tracker.colorProgress().filter { it.total > 0 && it.isFinished }.map { it.color }.toSet()
-    internal var wasFinished: Boolean = tracker.totalStitches > 0 && tracker.doneStitches >= tracker.totalStitches
+    /** What was finished before the last change, to know when to say "Well done". */
+    internal var milestones = Milestones.state(tracker)
 
     /** Hide colours that are finished from the colour list. */
     var hideFinished by mutableStateOf(false)
@@ -779,6 +783,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             StitchPlanner.plan(pattern, { it in set }, settings, last, colour)
         }
         c.plan = steps
+        c.planReady = true
         val area = settings.area
         if (settings.hasArea && area != null) {
             val (spots, colours) = withContext(Dispatchers.Default) {
@@ -827,16 +832,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A big "Well done" when the last stitch of the pattern is marked, a small one when a colour is finished. */
     private fun cheerIfDone(c: ChartSession) {
-        val t = c.tracker
-        val finishedNow = t.totalStitches > 0 && t.doneStitches >= t.totalStitches
-        val colours = t.colorProgress().filter { it.total > 0 && it.isFinished }.map { it.color }.toSet()
-        val newColour = (colours - c.finishedColours).firstOrNull()
-        when {
-            finishedNow && !c.wasFinished -> c.cheer = Cheer(true, c.project.pattern.title)
-            newColour != null && !finishedNow -> c.pattern(newColour)?.let { c.cheer = Cheer(false, it) }
+        val now = Milestones.state(c.tracker)
+        when (val e = Milestones.after(c.milestones, now)) {
+            Milestones.Event.PatternFinished -> c.cheer = Cheer(true, c.project.pattern.title)
+            is Milestones.Event.ColourFinished -> c.pattern(e.color)?.let { c.cheer = Cheer(false, it) }
+            null -> Unit
         }
-        c.finishedColours = colours
-        c.wasFinished = finishedNow
+        c.milestones = now
     }
 
     private fun ChartSession.pattern(color: Int): String? = project.pattern.palette.getOrNull(color)?.let { "${it.thread.label} finished ✓" }

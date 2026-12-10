@@ -121,8 +121,8 @@ fun ScanScreen(vm: AppViewModel, session: ScanSession) {
             return@AppScaffold
         }
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 700.dp
-            val panelWidth = if (maxWidth >= 1000.dp) 440.dp else 380.dp
+            val wide = maxWidth >= Sizes.Medium
+            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
             val previewHeight = maxHeight * 0.45f
             if (wide) {
                 Row(Modifier.fillMaxSize()) {

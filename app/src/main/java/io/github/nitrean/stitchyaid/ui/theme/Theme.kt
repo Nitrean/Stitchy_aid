@@ -108,6 +108,10 @@ object Sizes {
     val Gap = 16.dp
     val ScreenPadding = 24.dp
     val Icon = 32.dp
+    /** Width classes (docs/ARCHITECTURE.md, rule L1): from here a side panel or second column fits. */
+    val Medium = 600.dp
+    /** From here: wide side panels, two-column pages, bigger tiles. */
+    val Expanded = 840.dp
 }
 
 @Composable

@@ -112,7 +112,7 @@ fun HomeScreen(vm: AppViewModel) {
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 840.dp
+            val wide = maxWidth >= Sizes.Expanded
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (wide) 260.dp else 220.dp),
                 contentPadding = PaddingValues(start = Sizes.ScreenPadding, end = Sizes.ScreenPadding, top = Sizes.ScreenPadding, bottom = 140.dp),

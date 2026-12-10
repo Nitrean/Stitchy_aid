@@ -12,7 +12,7 @@ data class ThreadNeed(
     /** Full stitches in this colour, plus partial stitches counted as half. */
     val stitches: Int,
     val stitchesLeft: Int,
-    /** Backstitch length in cells. */
+    /** Backstitch length in cells, times the strands it is stitched with. */
     val backstitchCells: Double,
     /** Skeins for the whole pattern. */
     val skeins: Int,
@@ -55,19 +55,26 @@ object ThreadUsage {
             if (i !in done) left[c]++
         }
         val partial = IntArray(pattern.palette.size)
-        for (p in pattern.partials) partial[p.color]++
+        val partialLeft = IntArray(pattern.palette.size)
+        val donePart = CellSet(project.donePartials)
+        pattern.partials.forEachIndexed { i, p ->
+            partial[p.color]++
+            if (i !in donePart) partialLeft[p.color]++
+        }
         val back = DoubleArray(pattern.palette.size)
         val backLeft = DoubleArray(pattern.palette.size)
         val doneBack = CellSet(project.doneBackstitches)
         pattern.backstitches.forEachIndexed { i, b ->
-            val len = hypot((b.x2 - b.x1).toDouble(), (b.y2 - b.y1).toDouble())
+            // Backstitch is often one strand, but not always: count the strands the pattern asks for.
+            val len = hypot((b.x2 - b.x1).toDouble(), (b.y2 - b.y1).toDouble()) * b.strands.coerceIn(1, 6)
             back[b.color] += len
             if (i !in doneBack) backLeft[b.color] += len
         }
         return pattern.palette.mapIndexedNotNull { i, entry ->
             val stitches = total[i] + (partial[i] + 1) / 2
             if (stitches == 0 && back[i] == 0.0) return@mapIndexedNotNull null
-            val stitchesLeft = left[i] + (partial[i] + 1) / 2
+            // Part stitches count as half a stitch each, for the whole pattern and for what's left.
+            val stitchesLeft = left[i] + (partialLeft[i] + 1) / 2
             ThreadNeed(
                 thread = entry.thread,
                 stitches = stitches,
@@ -103,7 +110,7 @@ object ThreadUsage {
 
     private fun skeins(stitches: Int, backCells: Double, fabricCount: Int, strands: Int): Int {
         val cell = 2.54 / fabricCount
-        // Cross stitches use about 4.83 cell lengths per strand; backstitch about 2 per cell of line, 1 strand.
+        // Cross stitches use about 4.83 cell lengths per strand; backstitch about 2 per cell of line per strand.
         val cm = (stitches * SkeinCalculator.THREAD_PER_STITCH * cell * strands + backCells * 2.0 * cell) * 1.25
         if (cm <= 0.0) return 0
         return ceil(cm / SkeinCalculator.SKEIN_SINGLE_STRAND_CM).toInt().coerceAtLeast(1)

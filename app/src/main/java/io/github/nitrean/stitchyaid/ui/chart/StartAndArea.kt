@@ -243,7 +243,7 @@ fun WorkBy(vm: AppViewModel, session: ChartSession, showTitle: Boolean = true, o
                     },
                     label = { Text(st.short, style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(st.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
-                    modifier = Modifier.heightIn(min = 52.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
         }

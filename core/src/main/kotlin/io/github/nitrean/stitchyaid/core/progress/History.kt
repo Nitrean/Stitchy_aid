@@ -89,10 +89,13 @@ object History {
             (doneBy(history, end) - doneBy(history, end - 7)).coerceAtLeast(0)
         }
 
-    /** Days in a row, up to today, with some stitching. */
+    /**
+     * Days in a row with some stitching, ending today, or yesterday while nothing is stitched yet
+     * today, so the count doesn't drop to 0 every morning.
+     */
     fun streak(history: List<DayProgress>, today: Long): Int {
         var n = 0
-        var day = today
+        var day = if (doneOn(history, today) > 0) today else today - 1
         while (doneBy(history, day) > doneBy(history, day - 1)) { n++; day-- }
         return n
     }

@@ -1,6 +1,7 @@
 package io.github.nitrean.stitchyaid.ui.chart
 
 import android.app.Activity
+import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
@@ -173,8 +174,9 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 
     AppScaffold(title = pattern.title, onBack = vm::back, onHome = null) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 600.dp
-            val panelWidth = if (maxWidth >= 840.dp) 400.dp else 340.dp
+            val wide = maxWidth >= Sizes.Medium
+            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
+            val controlsHeight = minOf(460.dp, maxHeight * 0.45f)
             if (wide) {
                 val left = vm.settings.panelLeft
                 Row(Modifier.fillMaxSize()) {
@@ -194,7 +196,8 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
                 Column(Modifier.fillMaxSize()) {
                     ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxWidth())
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    BottomControls(vm, session, viewport, onViewChanged, openPlan)
+                    // The chart keeps at least 55 % of the height; the controls below scroll.
+                    BottomControls(vm, session, viewport, onViewChanged, openPlan, maxHeight = controlsHeight)
                 }
             }
         }
@@ -358,7 +361,10 @@ private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartVi
         ProgressSummary(vm, session)
         if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) PlanCard(vm, session, viewport, onViewChanged, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndoButton(vm, session, Modifier.weight(1.4f))
+            // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
+            // doesn't fit four across on a phone and the word broke into letters.
+            @Suppress("UNUSED_VARIABLE") val v = session.version
+            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.undo() }
             AreaButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
         }
@@ -517,15 +523,18 @@ private fun FoldTab(title: String, value: String, icon: ImageVector, active: Boo
 }
 
 @Composable
-private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit) {
+private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, maxHeight: androidx.compose.ui.unit.Dp) {
     Column(
-        Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(12.dp),
+        Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ProgressSummary(vm, session, compact = true)
         if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) CompactPlan(session, openPlan)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            UndoButton(vm, session, Modifier.weight(1.4f))
+            // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
+            // doesn't fit four across on a phone and the word broke into letters.
+            @Suppress("UNUSED_VARIABLE") val v = session.version
+            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.undo() }
             AreaButton(vm, session, Modifier.weight(1f))
             LockButton(session, Modifier.weight(1f), short = true)
             ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
@@ -581,7 +590,7 @@ private fun TimerRow(vm: AppViewModel, session: ChartSession) {
         )
         androidx.compose.material3.OutlinedButton(
             onClick = vm::toggleTimer,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = 56.dp),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
         ) {
             Icon(if (running) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -609,8 +618,8 @@ private fun NotesList(vm: AppViewModel, session: ChartSession, viewport: ChartVi
                         viewport.zoomToCell(n.x + 0.5f, n.y + 0.5f, COMFORTABLE_CELL_DP)
                         onViewChanged()
                         onDone()
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Show", color = Color.Black) }
-                    androidx.compose.material3.TextButton(onClick = { session.noteCell = session.project.pattern.index(n.x, n.y) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Edit", color = Color.Black) }
+                    }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Show", color = Color.Black) }
+                    androidx.compose.material3.TextButton(onClick = { session.noteCell = session.project.pattern.index(n.x, n.y) }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Edit", color = Color.Black) }
                 }
             }
         }
@@ -693,9 +702,10 @@ private fun LockButton(session: ChartSession, modifier: Modifier, short: Boolean
 
 /** A tall button with the icon above its word, for rows of controls. */
 @Composable
-internal fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, highlighted: Boolean = false, onClick: () -> Unit) {
+internal fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, highlighted: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier.heightIn(min = 72.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp),
         colors = if (highlighted) ButtonDefaults.filledTonalButtonColors(

@@ -56,45 +56,58 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
  * Every screen uses this frame: a clean top bar with a labelled Back button in the same
  * corner every time, the screen's name, and room for a few labelled actions on the right.
  */
+private val NoActions: @Composable RowScope.() -> Unit = {}
+
 @Composable
 fun AppScaffold(
     title: String,
     onBack: (() -> Unit)?,
     onHome: (() -> Unit)?,
-    actions: @Composable RowScope.() -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = NoActions,
     content: @Composable () -> Unit,
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 76.dp)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onBack != null) {
-                    TopBarButton("Back", Icons.AutoMirrored.Filled.ArrowBack, onBack)
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Spacer(Modifier.width(12.dp))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            // On a phone, labelled buttons on the right leave the title too little room (it broke
+            // into "Nee dle…"), so the title gets its own line under them.
+            val titleBelow = maxWidth < Sizes.Medium && (actions !== NoActions || onHome != null)
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 76.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onBack != null) {
+                        TopBarButton("Back", Icons.AutoMirrored.Filled.ArrowBack, onBack)
+                        Spacer(Modifier.width(8.dp))
+                    } else {
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    if (titleBelow) Spacer(Modifier.weight(1f)) else ScaffoldTitle(title, Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        actions()
+                        if (onHome != null) TopBarButton("Home", Icons.Filled.Home, onHome)
+                    }
                 }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    actions()
-                    if (onHome != null) TopBarButton("Home", Icons.Filled.Home, onHome)
-                }
+                if (titleBelow) ScaffoldTitle(title, Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
     }
+}
+
+@Composable
+private fun ScaffoldTitle(title: String, modifier: Modifier) {
+    Text(
+        title,
+        style = MaterialTheme.typography.headlineSmall,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.semantics { heading() },
+    )
 }
 
 /** A quiet top-bar button: icon and word, no box around it. */

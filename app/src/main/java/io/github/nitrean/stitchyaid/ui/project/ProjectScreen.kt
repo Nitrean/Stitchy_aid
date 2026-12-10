@@ -116,6 +116,8 @@ private class ProjectFacts(p: Project) {
     val perHour = History.stitchesPerHour(p.history)
     val firstDay = History.firstDay(p.history)
     val finishBy = History.estimatedFinish(p.history, today, total - done)
+    /** Every stitch of every kind ticked (rule D2). */
+    val finished = tracker.everythingDone
 }
 
 /**
@@ -137,7 +139,7 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
         actions = { TopBarButton("Threads", Icons.Outlined.Checklist, { vm.openLibrary(p.id) }) },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 760.dp
+            val wide = maxWidth >= Sizes.Expanded
             if (wide) {
                 Row(Modifier.fillMaxSize()) {
                     Column(
@@ -184,7 +186,7 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
     Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show the pattern full screen", onClick = onPreview)) {
         PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 300.dp)
     }
-    val finished = facts.total > 0 && facts.done >= facts.total
+    val finished = facts.finished
     Button(onClick = { vm.openChart(p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp)) {
         Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(34.dp))
         Spacer(Modifier.width(12.dp))
@@ -250,7 +252,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
                     selected = period == pd,
                     onClick = { vm.setGoalPeriod(p.id, pd) },
                     label = { Text(pd.label, style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.heightIn(min = 52.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
         }
@@ -287,7 +289,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
                     selected = goal == n,
                     onClick = { vm.setDailyGoal(p.id, n) },
                     label = { Text(nf.format(n), style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.heightIn(min = 52.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
             if (goal > 0) {
@@ -295,7 +297,7 @@ private fun DailyGoal(vm: AppViewModel, p: Project, facts: ProjectFacts) {
                     selected = false, onClick = { vm.setDailyGoal(p.id, 0) },
                     label = { Text("No goal", style = MaterialTheme.typography.labelLarge) },
                     leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
-                    modifier = Modifier.heightIn(min = 52.dp),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 )
             }
         }
@@ -378,7 +380,7 @@ private fun TimeAndFinish(p: Project, facts: ProjectFacts) {
     val finishedOn = p.finishedAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
     val summary = when {
         finishedOn != null -> "Finished ${dateText(finishedOn)}"
-        facts.finishBy != null -> "${hoursText(facts.minutes)} · finished about ${dateText(java.time.LocalDate.ofEpochDay(facts.finishBy))}"
+        facts.finishBy != null -> "${hoursText(facts.minutes)} · should finish about ${dateText(java.time.LocalDate.ofEpochDay(facts.finishBy))}"
         else -> hoursText(facts.minutes)
     }
     Fold("Time", Icons.Filled.Timer, value = summary) {
@@ -463,6 +465,9 @@ private fun StitchingCalendar(p: Project, facts: ProjectFacts) {
 @Composable
 private fun ThreadsShort(vm: AppViewModel, p: Project) {
     val owned = vm.owned
+    // Only for people who keep their sewing box in Threads: with nothing entered there, every
+    // thread would show as short, which says nothing.
+    if (owned.isEmpty()) return
     val short = remember(p, owned) { io.github.nitrean.stitchyaid.core.threads.ThreadUsage.library(listOf(p), owned).filter { it.projects.isNotEmpty() && it.missing > 0 } }
     if (short.isEmpty()) return
     Panel(modifier = Modifier.fillMaxWidth(), onClick = { vm.openLibrary(p.id) }, color = MaterialTheme.colorScheme.errorContainer) {
@@ -481,8 +486,9 @@ private fun ThreadsShort(vm: AppViewModel, p: Project) {
 private fun FabricSize(p: Project) {
     var count by remember(p.id) { mutableStateOf(p.pattern.fabricCount) }
     var overTwo by remember(p.id) { mutableStateOf(false) }
-    var margin by remember(p.id) { mutableStateOf(5.0) }
     var inches by remember { mutableStateOf(java.util.Locale.getDefault().country in setOf("US", "LR", "MM")) }
+    // Starts on the first margin offered (5 cm or 2 in), so one of the margin buttons is always picked.
+    var margin by remember(p.id) { mutableStateOf(if (inches) 2 * 2.54 else 5.0) }
     val s = io.github.nitrean.stitchyaid.core.threads.FabricCalculator.size(p.pattern.width, p.pattern.height, count, overTwo, margin)
     fun f(cm: Double, inch: Double) = if (inches) "%.1f in".format(inch) else "%.1f cm".format(cm)
     val fabricText = "${f(s.fabricCmW, s.fabricInW)} × ${f(s.fabricCmH, s.fabricInH)}"
@@ -493,21 +499,21 @@ private fun FabricSize(p: Project) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (n in listOf(11, 14, 16, 18, 22, 25, 28, 32, 36)) FilterChip(
                 selected = count == n, onClick = { count = n },
-                label = { Text("$n", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp),
+                label = { Text("$n", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp),
             )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !overTwo, onClick = { overTwo = false }, label = { Text("Aida, over one", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
-            FilterChip(selected = overTwo, onClick = { overTwo = true }, label = { Text("Linen or evenweave, over two", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
+            FilterChip(selected = !overTwo, onClick = { overTwo = false }, label = { Text("Aida, over one", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp))
+            FilterChip(selected = overTwo, onClick = { overTwo = true }, label = { Text("Linen or evenweave, over two", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp))
         }
         Text("Margin on each side", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val options = if (inches) listOf(2.0, 3.0, 4.0).map { it * 2.54 to "${it.toInt()} in" } else listOf(5.0, 7.5, 10.0).map { it to "${if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()} cm" }
             for ((cm, label) in options) FilterChip(
                 selected = kotlin.math.abs(margin - cm) < 0.01, onClick = { margin = cm },
-                label = { Text(label, style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp),
+                label = { Text(label, style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp),
             )
-            FilterChip(selected = inches, onClick = { inches = !inches; margin = if (inches) 3 * 2.54 else 7.5 }, label = { Text("Inches", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 52.dp))
+            FilterChip(selected = inches, onClick = { inches = !inches; margin = if (inches) 2 * 2.54 else 5.0 }, label = { Text("Inches", style = MaterialTheme.typography.labelLarge) }, modifier = Modifier.heightIn(min = 56.dp))
         }
     }
 }
