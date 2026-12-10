@@ -232,6 +232,7 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             showTens = vm.settings.showTens,
             showRulers = vm.settings.showRulers,
             showCentre = vm.settings.showCentre,
+            lineColor = vm.settings.lineColor,
             onLongPress = { x, y -> if (vm.longPressChart(x, y)) buzz(true) },
         )
         if (session.rotation != 0f && !session.usingTool) {

@@ -557,6 +557,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Thread library ---------------------------------------------------
 
+    /** Skeins of each thread in the sewing box, by thread key. */
+    var owned by mutableStateOf(inventory.loadOwned())
+        private set
+
+    fun setOwned(key: String, skeins: Int) {
+        owned = if (skeins <= 0) owned - key else owned + (key to skeins.coerceAtMost(999))
+        inventory.saveOwned(owned)
+    }
+
     fun toggleNeeded(key: String) {
         needed = if (key in needed) needed - key else needed + key
         inventory.saveNeeded(needed)

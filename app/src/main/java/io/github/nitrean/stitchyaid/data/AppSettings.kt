@@ -52,6 +52,12 @@ class AppSettings(context: Context) {
     var showWelcome by mutableStateOf(prefs.getBoolean("showWelcome", true))
         private set
 
+    /** Colour of the thick lines every 10 on the chart (0xRRGGBB), or 0 for the usual dark grey. */
+    var lineColor by mutableStateOf(prefs.getInt("lineColor", 0))
+        private set
+
+    fun changeLineColor(v: Int) { lineColor = v; prefs.edit().putInt("lineColor", v).apply() }
+
     /** When the last backup was saved (milliseconds), or 0 for never. */
     var lastBackup by mutableStateOf(prefs.getLong("lastBackup", 0L))
         private set
