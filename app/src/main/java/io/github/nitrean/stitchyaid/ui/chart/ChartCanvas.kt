@@ -357,6 +357,16 @@ fun ChartCanvas(
 
             if (scale >= 6f) drawGrid(pattern, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
             drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, types)
+            // Notes: a small yellow tab in the top-right corner of the square.
+            if (scale >= 6f) for (n in session.project.chartNotes) {
+                val s = max(10f, scale * 0.45f)
+                val left = ox + (n.x + 1) * scale - s
+                val top = oy + n.y * scale
+                drawRect(NOTE_YELLOW, Offset(left, top), Size(s, s))
+                drawRect(Color(0xFF8A6D00), Offset(left, top), Size(s, s), style = Stroke(max(1.5f, s * 0.08f)))
+                drawLine(Color(0xFF8A6D00), Offset(left + s * 0.2f, top + s * 0.4f), Offset(left + s * 0.8f, top + s * 0.4f), strokeWidth = max(1.5f, s * 0.08f))
+                drawLine(Color(0xFF8A6D00), Offset(left + s * 0.2f, top + s * 0.65f), Offset(left + s * 0.65f, top + s * 0.65f), strokeWidth = max(1.5f, s * 0.08f))
+            }
 
             val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
             if (showSymbols) {
@@ -589,7 +599,7 @@ private fun DrawScope.drawBackstitches(
     if (pattern.backstitches.isEmpty() && pattern.knots.isEmpty()) return
     val lines = io.github.nitrean.stitchyaid.core.progress.StitchFilter.BACKSTITCH in types
     // With full stitches hidden, lines are drawn twice as thick so they are easy to see and hit.
-    val bold = lines && io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL !in types
+    val bold = io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL !in types
     clipRect {
         val width = max(3f, scale * 0.14f) * if (bold) 2f else 1f
         // Backstitch still to do is dashed; once ticked off it is a solid line.
@@ -606,12 +616,20 @@ private fun DrawScope.drawBackstitches(
                 drawLine(color, a, e, strokeWidth = width, cap = StrokeCap.Butt, pathEffect = dashes)
             }
         }
-        for (k in pattern.knots) {
+        // Knots and beads still to do are rings; once ticked off they are filled with the thread colour.
+        val knots = io.github.nitrean.stitchyaid.core.progress.StitchFilter.KNOT in types
+        if (knots) for ((i, k) in pattern.knots.withIndex()) {
             val color = if (highlight >= 0 && k.color != highlight) DIM else palette.done[k.color]
             val center = Offset(ox + k.x * scale, oy + k.y * scale)
-            val radius = max(3f, scale * if (k.kind == KnotKind.BEAD) 0.3f else 0.22f)
-            drawCircle(color, radius, center)
-            drawCircle(Color.Black, radius, center, style = Stroke(1.5f))
+            val radius = max(4f, scale * if (k.kind == KnotKind.BEAD) 0.3f else 0.24f) * if (bold) 1.4f else 1f
+            if (tracker.isKnotDone(i)) {
+                drawCircle(color, radius, center)
+                drawCircle(Color.Black, radius, center, style = Stroke(1.5f))
+            } else {
+                drawCircle(Color.White, radius, center)
+                drawCircle(color, radius * 0.78f, center, style = Stroke(max(2f, radius * 0.4f)))
+                drawCircle(Color.Black, radius, center, style = Stroke(1.5f))
+            }
         }
     }
 }

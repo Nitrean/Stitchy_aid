@@ -18,8 +18,10 @@ class ProgressTracker(
     doneCells: LongArray = LongArray(0),
     doneBackstitches: LongArray = LongArray(0),
     donePartials: LongArray = LongArray(0),
+    doneKnots: LongArray = LongArray(0),
 ) {
     private val done = CellSet(doneCells)
+    private val doneKnot = CellSet(doneKnots)
     private val doneBack = CellSet(doneBackstitches)
     private val donePart = CellSet(donePartials)
     private val totals = pattern.stitchCounts()
@@ -40,7 +42,7 @@ class ProgressTracker(
         }
     }
 
-    constructor(project: Project) : this(project.pattern, project.doneCells, project.doneBackstitches, project.donePartials) {
+    constructor(project: Project) : this(project.pattern, project.doneCells, project.doneBackstitches, project.donePartials, project.doneKnots) {
         recent.addAll(project.recentCells)
     }
 
@@ -51,6 +53,7 @@ class ProgressTracker(
     fun isDone(x: Int, y: Int): Boolean = pattern.index(x, y) in done
     fun isBackstitchDone(i: Int): Boolean = i in doneBack
     fun isPartialDone(i: Int): Boolean = i in donePart
+    fun isKnotDone(i: Int): Boolean = i in doneKnot
 
     /** Marks or unmarks [cells] as one undoable step. Empty cells are ignored. Returns true if anything changed. */
     fun mark(cells: IntArray, value: Boolean): Boolean {
@@ -79,6 +82,13 @@ class ProgressTracker(
         return true
     }
 
+    /** Ticks off or un-ticks one French knot or bead, by index into [Pattern.knots]. */
+    fun toggleKnot(i: Int): Boolean {
+        if (i !in pattern.knots.indices) return false
+        push(Step(intArrayOf(i), booleanArrayOf(isKnotDone(i)), StitchKind.KNOT))
+        return true
+    }
+
     /**
      * Marks or unmarks stitches of any kind (full, part or backstitch) as one undoable step, for a
      * swipe while one stitch type is picked. Returns true if anything changed.
@@ -89,6 +99,7 @@ class ProgressTracker(
                 StitchKind.FULL -> pattern.cells.getOrElse(h.index) { Pattern.EMPTY } >= 0
                 StitchKind.PARTIAL -> h.index in pattern.partials.indices
                 StitchKind.BACKSTITCH -> h.index in pattern.backstitches.indices
+                StitchKind.KNOT -> h.index in pattern.knots.indices
             } && isDone(h) != value
         }
         if (changed.isEmpty()) return false
@@ -107,6 +118,7 @@ class ProgressTracker(
         StitchKind.FULL -> isDone(hit.index)
         StitchKind.PARTIAL -> isPartialDone(hit.index)
         StitchKind.BACKSTITCH -> isBackstitchDone(hit.index)
+        StitchKind.KNOT -> isKnotDone(hit.index)
     }
 
     /** Flips the stitch [hit] points at. */
@@ -114,6 +126,7 @@ class ProgressTracker(
         StitchKind.FULL -> toggle(hit.index)
         StitchKind.PARTIAL -> togglePartial(hit.index)
         StitchKind.BACKSTITCH -> toggleBackstitch(hit.index)
+        StitchKind.KNOT -> toggleKnot(hit.index)
     }
 
     /**
@@ -167,6 +180,10 @@ class ProgressTracker(
                 donePart.set(i, value)
                 continue
             }
+            if (kind == StitchKind.KNOT) {
+                doneKnot.set(i, value)
+                continue
+            }
             if (done.set(i, value)) {
                 val c = pattern.cells[i]
                 doneCounts[c] += if (value) 1 else -1
@@ -198,10 +215,16 @@ class ProgressTracker(
     fun doneWords(): LongArray = done.toWords()
     fun doneBackstitchWords(): LongArray = doneBack.toWords()
     fun donePartialWords(): LongArray = donePart.toWords()
+    fun doneKnotWords(): LongArray = doneKnot.toWords()
 
     /** Part stitches finished, out of [Pattern.partials]. */
     val donePartialCount: Int get() = pattern.partials.indices.count { it in donePart }
     val doneBackstitchCount: Int get() = pattern.backstitches.indices.count { it in doneBack }
+    val doneKnotCount: Int get() = pattern.knots.indices.count { it in doneKnot }
+
+    /** True when every full, part and backstitch, knot and bead is ticked off. */
+    val everythingDone: Boolean get() = totalStitches > 0 && doneStitches >= totalStitches &&
+        donePartialCount >= pattern.partials.size && doneBackstitchCount >= pattern.backstitches.size && doneKnotCount >= pattern.knots.size
 
     fun forEachDone(action: (Int) -> Unit) = done.forEach(action)
 
@@ -210,6 +233,7 @@ class ProgressTracker(
         doneCells = doneWords(),
         doneBackstitches = doneBackstitchWords(),
         donePartials = donePartialWords(),
+        doneKnots = doneKnotWords(),
         recentCells = recentCells,
         lastColor = if (lastColor >= 0) lastColor else project.lastColor,
         updatedAt = now,

@@ -30,6 +30,14 @@ data class Project(
     /** Stitches the stitcher wants to do each [goalPeriod]; 0 means no goal. */
     val dailyGoal: Int = 0,
     val goalPeriod: GoalPeriod = GoalPeriod.DAY,
+    /** Finished French knots and beads, by index into [Pattern.knots]. */
+    val doneKnots: LongArray = LongArray(0),
+    /** When the last stitch was marked (milliseconds), or null while the pattern isn't finished. */
+    val finishedAt: Long? = null,
+    /** Little notes the stitcher pinned to squares of the chart. */
+    val chartNotes: List<ChartNote> = emptyList(),
+    /** Progress photos, oldest first. The pictures themselves are files kept next to the project. */
+    val photos: List<ProgressPhoto> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -46,9 +54,20 @@ data class ViewState(
     val rotation: Float = 0f,
 )
 
-/** How many stitches were done in total by the end of [day] (days since 1 January 1970, local time). */
+/**
+ * How many stitches were done in total by the end of [day] (days since 1 January 1970, local time),
+ * and how many minutes were spent stitching on that day.
+ */
 @Serializable
-data class DayProgress(val day: Long, val done: Int)
+data class DayProgress(val day: Long, val done: Int, val minutes: Int = 0)
+
+/** A reminder pinned to square ([x], [y]) of the chart. */
+@Serializable
+data class ChartNote(val x: Int, val y: Int, val text: String, val createdAt: Long = 0L)
+
+/** A photo of the work so far. [file] is the picture's file name; [takenAt] is in milliseconds. */
+@Serializable
+data class ProgressPhoto(val file: String, val takenAt: Long, val caption: String = "")
 
 
 /** The stretch of time a stitching goal covers. Weeks start on Monday; months on the 1st. */

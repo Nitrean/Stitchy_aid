@@ -74,6 +74,15 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import io.github.nitrean.stitchyaid.ui.common.TopBarButton
 import io.github.nitrean.stitchyaid.ui.home.ThinProgress
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
@@ -98,6 +107,13 @@ private class ProjectFacts(p: Project) {
     val partsDone = tracker.donePartialCount
     val lines = p.pattern.backstitches.size
     val linesDone = tracker.doneBackstitchCount
+    val knots = p.pattern.knots.size
+    val knotsDone = tracker.doneKnotCount
+    val minutes = History.totalMinutes(p.history)
+    val minutesToday = History.minutesOn(p.history, today)
+    val perHour = History.stitchesPerHour(p.history)
+    val firstDay = History.firstDay(p.history)
+    val finishBy = History.estimatedFinish(p.history, today, total - done)
 }
 
 /**
@@ -195,6 +211,12 @@ private fun Overview(vm: AppViewModel, p: Project, facts: ProjectFacts, onPrevie
                 Text("Delete", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        OutlinedButton(onClick = { vm.shareProject(context, p.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = Sizes.TouchTarget)) {
+            Icon(Icons.Filled.Share, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Send to another phone or tablet", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     }
 }
 
@@ -291,12 +313,13 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
             "${nf.format(facts.done)} / ${nf.format(facts.total)} stitches",
             style = MaterialTheme.typography.bodyLarge,
         )
-        if (facts.parts > 0 || facts.lines > 0) {
+        if (facts.parts > 0 || facts.lines > 0 || facts.knots > 0) {
             Spacer(Modifier.height(6.dp))
             Text(
                 listOfNotNull(
                     if (facts.parts > 0) "Part stitches ${nf.format(facts.partsDone)} / ${nf.format(facts.parts)}" else null,
                     if (facts.lines > 0) "Backstitch ${nf.format(facts.linesDone)} / ${nf.format(facts.lines)}" else null,
+                    if (facts.knots > 0) "Knots & beads ${nf.format(facts.knotsDone)} / ${nf.format(facts.knots)}" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -304,6 +327,9 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         }
     }
     DailyGoal(vm, p, facts)
+    TimeAndFinish(p, facts)
+    if (facts.firstDay != null) StitchingCalendar(p, facts)
+    Photos(vm, p)
     Fold("Numbers", Icons.Filled.Insights, value = "${nf.format(facts.days)} days stitched · ${nf.format(facts.streak)} in a row") {
       FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
         val m = Modifier.weight(1f).widthIn(min = 140.dp)
@@ -332,6 +358,189 @@ private fun Figures(vm: AppViewModel, p: Project, facts: ProjectFacts) {
         Fold("Finished colours", Icons.Filled.CheckCircle, value = "${done.size}") {
             for (cp in done) ColourLine(p, cp)
         }
+    }
+}
+
+/** Time spent, stitches an hour, when it was started and when it should be (or was) finished. */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun TimeAndFinish(p: Project, facts: ProjectFacts) {
+    val nf = NumberFormat.getIntegerInstance()
+    val finishedOn = p.finishedAt?.let { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate() }
+    val summary = when {
+        finishedOn != null -> "Finished ${dateText(finishedOn)}"
+        facts.finishBy != null -> "${hoursText(facts.minutes)} · finished about ${dateText(java.time.LocalDate.ofEpochDay(facts.finishBy))}"
+        else -> hoursText(facts.minutes)
+    }
+    Fold("Time", Icons.Filled.Timer, value = summary) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 3) {
+            val m = Modifier.weight(1f).widthIn(min = 140.dp)
+            Figure("Time stitching", hoursText(facts.minutes), m)
+            Figure("Today", hoursText(facts.minutesToday), m)
+            if (facts.perHour > 0) Figure("Stitches an hour", nf.format(facts.perHour), m)
+            facts.firstDay?.let { Figure("Started", dateText(java.time.LocalDate.ofEpochDay(it)), m) }
+            when {
+                finishedOn != null -> Figure("Finished", dateText(finishedOn), m)
+                facts.finishBy != null -> Figure("Finished about", dateText(java.time.LocalDate.ofEpochDay(facts.finishBy)), m)
+            }
+        }
+        if (finishedOn == null && facts.finishBy == null) {
+            Text("The finish date shows once you've stitched for a day or two.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (finishedOn == null) {
+            Text("At your pace over the last four weeks.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun hoursText(minutes: Int): String = when {
+    minutes < 60 -> "$minutes min"
+    minutes % 60 == 0 -> "${minutes / 60} h"
+    else -> "${minutes / 60} h ${minutes % 60} min"
+}
+
+private fun dateText(d: java.time.LocalDate): String =
+    d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM))
+
+/** A month at a time: every day with stitching is coloured, darker for more stitches. */
+@Composable
+private fun StitchingCalendar(p: Project, facts: ProjectFacts) {
+    var monthStart by remember(p.id) { mutableStateOf(java.time.LocalDate.ofEpochDay(facts.today).withDayOfMonth(1)) }
+    val days = remember(p.history, monthStart) { History.month(p.history, monthStart.toEpochDay()) }
+    val stitchedDays = days.count { it > 0 }
+    val title = monthStart.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy"))
+    Fold("Calendar", Icons.Filled.CalendarMonth, value = "$title: $stitchedDays days") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { monthStart = monthStart.minusMonths(1) }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) { Text("‹ Earlier", style = MaterialTheme.typography.labelLarge) }
+            Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            OutlinedButton(
+                onClick = { monthStart = monthStart.plusMonths(1) },
+                enabled = monthStart.plusMonths(1).toEpochDay() <= facts.today,
+                modifier = Modifier.heightIn(min = Sizes.TouchTarget),
+            ) { Text("Later ›", style = MaterialTheme.typography.labelLarge) }
+        }
+        val max = (days.maxOrNull() ?: 0).coerceAtLeast(1)
+        val lead = monthStart.dayOfWeek.value - 1 // Weeks start on Monday.
+        val cells = lead + days.size
+        val primary = MaterialTheme.colorScheme.primary
+        Row(Modifier.fillMaxWidth()) {
+            for (d in listOf("M", "T", "W", "T", "F", "S", "S")) Text(d, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+        }
+        for (week in 0 until (cells + 6) / 7) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (dow in 0 until 7) {
+                    val i = week * 7 + dow - lead
+                    Box(Modifier.weight(1f).height(44.dp), contentAlignment = Alignment.Center) {
+                        if (i in days.indices) {
+                            val n = days[i]
+                            val isToday = monthStart.toEpochDay() + i == facts.today
+                            val bg = if (n > 0) primary.copy(alpha = 0.25f + 0.75f * n / max) else MaterialTheme.colorScheme.surfaceContainerHigh
+                            Box(
+                                Modifier.fillMaxSize().background(bg, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                    .then(if (isToday) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)) else Modifier)
+                                    .semantics { contentDescription = "${i + 1}: $n stitches" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (n > 0 && n * 2 > max) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Progress photos: take one or pick one, see them all, newest first. */
+@Composable
+private fun Photos(vm: AppViewModel, p: Project) {
+    val camera = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> vm.progressPhotoTaken(ok) }
+    val gallery = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) vm.addProgressPhotos(p.id, uris) }
+    var shown by remember { mutableStateOf<io.github.nitrean.stitchyaid.core.model.ProgressPhoto?>(null) }
+    Fold("Photos", Icons.Filled.PhotoLibrary, value = if (p.photos.isEmpty()) "None yet" else "${p.photos.size}") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+                onClick = { try { camera.launch(vm.newProgressPhotoUri(p.id)) } catch (e: android.content.ActivityNotFoundException) { vm.noCamera() } },
+                modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget),
+            ) {
+                Icon(Icons.Filled.PhotoCamera, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Take a photo", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+            OutlinedButton(onClick = { gallery.launch("image/*") }, modifier = Modifier.weight(1f).heightIn(min = Sizes.TouchTarget)) {
+                Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add a picture", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(p.photos.reversed().size) { k ->
+                val ph = p.photos.reversed()[k]
+                PhotoThumb(vm, p.id, ph) { shown = ph }
+            }
+        }
+    }
+    shown?.let { ph ->
+        PhotoViewer(vm, p.id, ph, onDelete = { vm.deletePhoto(p.id, ph); shown = null }) { shown = null }
+    }
+}
+
+@Composable
+private fun PhotoThumb(vm: AppViewModel, projectId: String, photo: io.github.nitrean.stitchyaid.core.model.ProgressPhoto, onClick: () -> Unit) {
+    val image by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, projectId, photo.file) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.photos.thumbnail(projectId, photo.file, 400)?.asImageBitmap() }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp).clickable(onClickLabel = "Show the photo", onClick = onClick)) {
+        Box(Modifier.size(140.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            image?.let {
+                androidx.compose.foundation.Image(it, contentDescription = "Progress photo", contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)))
+            }
+        }
+        Text(photoDate(photo.takenAt), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    }
+}
+
+private fun photoDate(ms: Long): String = dateText(java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+
+@Composable
+private fun PhotoViewer(vm: AppViewModel, projectId: String, photo: io.github.nitrean.stitchyaid.core.model.ProgressPhoto, onDelete: () -> Unit, onClose: () -> Unit) {
+    val image by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, projectId, photo.file) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vm.photos.thumbnail(projectId, photo.file, 2000)?.asImageBitmap() }
+    }
+    var confirm by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(photoDate(photo.takenAt), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { confirm = true }, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                        Icon(Icons.Filled.Delete, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Delete", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = onClose, modifier = Modifier.heightIn(min = Sizes.TouchTarget)) {
+                        Icon(Icons.Filled.Close, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Close", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    image?.let { androidx.compose.foundation.Image(it, contentDescription = "Progress photo", contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+                }
+            }
+        }
+    }
+    if (confirm) {
+        ConfirmDialog(
+            title = "Delete this photo?",
+            text = "The photo will be removed from Needlework for good.",
+            confirmText = "Delete",
+            cancelText = "Keep it",
+            onConfirm = { confirm = false; onDelete() },
+            onCancel = { confirm = false },
+            dangerous = true,
+        )
     }
 }
 

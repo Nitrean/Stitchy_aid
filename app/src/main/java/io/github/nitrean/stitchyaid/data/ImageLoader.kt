@@ -47,7 +47,7 @@ object ImageLoader {
         return toRgb(rotateByExif(bitmap, bytes))
     }
 
-    private fun rotateByExif(bitmap: Bitmap, bytes: ByteArray): Bitmap {
+    fun rotateByExif(bitmap: Bitmap, bytes: ByteArray): Bitmap {
         val orientation = runCatching {
             ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)

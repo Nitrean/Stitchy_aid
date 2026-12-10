@@ -5,6 +5,15 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 1.7
+
+- **Backups.** Settings → Backup saves one file with every pattern, your progress, stitching time, notes and photos. Open it on another phone or tablet to carry on there; opening it again later brings the newer progress across and never takes progress away. On a pattern's page, "Send to another phone or tablet" shares just that pattern.
+- **Stitching time and finish date.** A timer runs while the Stitcher is open (Pause any time; it stops by itself after 20 minutes without a touch). The project page shows the time spent, today's time, stitches an hour, the day you started and the day you should finish at your recent pace, or the day you finished.
+- **Stitching calendar.** Every day you stitched, month by month, darker for more stitches. Every day is kept for good.
+- **Tick off French knots and beads.** They show as rings until ticked, then fill with the thread colour. "Show stitches" can show knots and beads alone, so they're easy to tap.
+- **Notes on the chart.** Pin a reminder to any square ("1 strand here"). Notes show as small yellow tabs and are listed under Notes in the stitching panel.
+- **Progress photos.** Take or add photos of your work on the pattern's page.
+
 ## Version 1.6
 
 - **Show stitches.** A "Show stitches" fold in the stitching panel lists the types in the pattern (Full, Half, Quarter, Backstitch), each with how many are left. Tap a type to show or hide it; show one or several. Hidden types disappear from the chart and can't be marked by a slip of the finger. With full stitches hidden you don't need to aim: a tap anywhere in the square (or near a line) is enough, backstitch lines are drawn twice as thick, and a swipe marks every shown stitch along the way.

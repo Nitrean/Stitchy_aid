@@ -124,6 +124,25 @@ class ChartSession(project: Project) {
 
     /** Stitches already done when the chart was opened, to show "this session". */
     val startDone: Int = tracker.doneStitches
+
+    /** The stitching timer: on unless paused; [seconds] counts this time at the chart. */
+    var timerOn by mutableStateOf(true)
+    var seconds by mutableIntStateOf(0)
+        internal set
+    /** The timer stopped by itself after a long time without a touch; any touch starts it again. */
+    var timerIdle by mutableStateOf(false)
+        internal set
+    internal var lastTouch: Long = System.currentTimeMillis()
+    /** Timed seconds not yet added to the project's history. */
+    internal var unsavedSeconds: Int = 0
+
+    /** The next tap on the chart pins a note to that square. */
+    var placingNote by mutableStateOf(false)
+    /** The square a note is being written for, or -1. */
+    var noteCell by mutableIntStateOf(-1)
+
+    /** True while any "tap the chart" tool is waiting for a tap. */
+    val usingTool: Boolean get() = pickingStart || selectingArea || placingNote
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -148,6 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var cameraFile: File? = null
 
     private val inventory = ThreadInventory(app)
+    val photos = (app as StitchyApp).photos
     val settings = io.github.nitrean.stitchyaid.data.AppSettings(app)
 
     /** Thread colours ticked as "still need", by thread key (see ThreadUsage.key). */
@@ -226,7 +246,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun leaving(screen: Screen) {
         if (screen is Screen.Chart) {
-            saveNow()
+            chart?.let { if (it.unsavedSeconds >= 30) dirty = true }
+            saveNow(flushTime = true)
             chart = null
         }
         if (screen is Screen.Scan) {
@@ -288,6 +309,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 when (val result = withContext(Dispatchers.Default) { PatternImporter.import(bytes, name) }) {
                     is ImportResult.Success -> addProject(result.project)
+                    is ImportResult.Restore -> restore(result.backup)
                     is ImportResult.OpenInScanner -> {
                         // A designer's PDF is read exactly from its drawing; scanned PDFs and pictures go to the scanner.
                         if (result.kind == FileKind.PDF && readPdfExactly(bytes, name)) return@launch
@@ -511,7 +533,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteForever(id: String) {
         projects = projects.filterNot { it.id == id }
-        viewModelScope.launch { repo.deleteForever(id) }
+        viewModelScope.launch { repo.deleteForever(id); photos.deleteAll(id) }
     }
 
     private fun updateProject(id: String, change: (Project) -> Project): Project? {
@@ -533,7 +555,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = c.project.pattern
         val x = kotlin.math.floor(fx).toInt()
         val y = kotlin.math.floor(fy).toInt()
-        if (c.pickingStart || c.selectingArea) {
+        touched(c)
+        if (c.usingTool) {
             if (p.inBounds(x, y)) toggleCell(p.index(x, y))
             return false
         }
@@ -550,6 +573,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun longPressChart(fx: Float, fy: Float): Boolean {
         val c = chart ?: return false
+        touched(c)
         val hit = io.github.nitrean.stitchyaid.core.progress.StitchHits.at(c.project.pattern, fx, fy, 0.2f) ?: return false
         c.highlight = if (c.highlight == hit.color) -1 else hit.color
         return true
@@ -558,7 +582,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A swipe went over [cells]: mark them all (or unmark them, if the first was done) as one step. */
     fun swipeCells(cells: IntArray): Boolean {
         val c = chart ?: return false
-        if (cells.isEmpty() || c.pickingStart || c.selectingArea) return false
+        touched(c)
+        if (cells.isEmpty() || c.usingTool) return false
         val p = c.project.pattern
         val types = c.visibleTypes
         if (types != setOf(io.github.nitrean.stitchyaid.core.progress.StitchFilter.FULL)) {
@@ -579,6 +604,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleCell(cell: Int): Boolean {
         val c = chart ?: return false
         val w = c.project.pattern.width
+        if (c.placingNote) {
+            c.placingNote = false
+            c.noteCell = cell
+            return false
+        }
         if (c.pickingStart) {
             c.pickingStart = false
             updatePlan(c.planSettings.copy(start = StartPoint.CHOSEN, startX = cell % w, startY = cell / w, focus = null, confirmed = true))
@@ -656,6 +686,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = chart ?: return
         c.pickingStart = false
         c.selectingArea = false
+        c.placingNote = false
         c.areaCorner = -1
         c.version++
     }
@@ -716,6 +747,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setRotation(degrees: Float) {
         val c = chart ?: return
+        touched(c)
         c.rotation = ((degrees % 360f) + 360f) % 360f
         c.view = c.view.copy(rotation = c.rotation)
         dirty = true
@@ -724,11 +756,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun undo() {
         val c = chart ?: return
+        touched(c)
         if (c.tracker.undo()) changed(c)
     }
 
     fun updateView(view: ViewState) {
         val c = chart ?: return
+        touched(c)
         c.view = view.copy(rotation = c.rotation)
         dirty = true
         scheduleSave()
@@ -758,6 +792,222 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun ChartSession.pattern(color: Int): String? = project.pattern.palette.getOrNull(color)?.let { "${it.thread.label} finished ✓" }
 
+    // ---- Stitching timer ------------------------------------------------------
+
+    /** The app came to the front or went away: the timer only runs while the Stitcher is on screen. */
+    fun setForeground(visible: Boolean) {
+        foreground = visible
+        chart?.let { if (visible) touched(it) }
+    }
+
+    private var foreground = true
+
+    private fun touched(c: ChartSession) {
+        c.lastTouch = System.currentTimeMillis()
+        c.timerIdle = false
+    }
+
+    /** Called once a second while the Stitcher is open. */
+    fun tickTimer() {
+        val c = chart ?: return
+        if (!foreground || !c.timerOn) return
+        if (System.currentTimeMillis() - c.lastTouch > TIMER_IDLE_MS) {
+            c.timerIdle = true
+            return
+        }
+        c.seconds++
+        c.unsavedSeconds++
+        if (c.unsavedSeconds >= 60) {
+            dirty = true
+            scheduleSave()
+        }
+    }
+
+    fun toggleTimer() {
+        val c = chart ?: return
+        c.timerOn = !c.timerOn
+        touched(c)
+    }
+
+    // ---- Notes on the chart -------------------------------------------------
+
+    /** The next tap on the chart picks the square for a new note. */
+    fun startNote() {
+        val c = chart ?: return
+        c.pickingStart = false
+        c.selectingArea = false
+        c.areaCorner = -1
+        c.placingNote = true
+    }
+
+    /** Saves the note for [cell] (an empty text removes it). */
+    fun saveNote(cell: Int, text: String) {
+        val c = chart ?: return
+        val w = c.project.pattern.width
+        val x = cell % w
+        val y = cell / w
+        val others = c.project.chartNotes.filterNot { it.x == x && it.y == y }
+        val notes = if (text.isBlank()) others else others + io.github.nitrean.stitchyaid.core.model.ChartNote(x, y, text.trim(), System.currentTimeMillis())
+        c.project = c.project.copy(chartNotes = notes)
+        c.noteCell = -1
+        c.version++
+        dirty = true
+        scheduleSave()
+    }
+
+    fun deleteNote(note: io.github.nitrean.stitchyaid.core.model.ChartNote) {
+        val c = chart ?: return
+        saveNote(c.project.pattern.index(note.x, note.y), "")
+    }
+
+    // ---- Progress photos ----------------------------------------------------
+
+    private var photoFor: String? = null
+
+    /** A file for the camera app to save a progress photo of [projectId] in. */
+    fun newProgressPhotoUri(projectId: String): Uri {
+        photoFor = projectId
+        return newCameraUri()
+    }
+
+    fun progressPhotoTaken(ok: Boolean) {
+        val file = cameraFile ?: return
+        val id = photoFor ?: return
+        cameraFile = null
+        photoFor = null
+        if (!ok) { file.delete(); return }
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull().also { file.delete() } }
+            if (bytes != null) addPhotoBytes(id, bytes)
+        }
+    }
+
+    fun addProgressPhotos(projectId: String, uris: List<Uri>) {
+        viewModelScope.launch {
+            for (uri in uris.take(10)) {
+                val (bytes, _) = readUri(uri)
+                if (bytes != null) addPhotoBytes(projectId, bytes)
+            }
+        }
+    }
+
+    private suspend fun addPhotoBytes(projectId: String, bytes: ByteArray) {
+        busyText = "Saving the photo…"
+        try {
+            val now = System.currentTimeMillis()
+            val name = photos.add(projectId, bytes, now)
+            if (name == null) {
+                notice = Notice("Couldn't read the photo", "This picture could not be read. Try a JPG or PNG picture.")
+                return
+            }
+            changeProject(projectId) { it.copy(photos = it.photos + io.github.nitrean.stitchyaid.core.model.ProgressPhoto(name, now), updatedAt = now) }
+        } finally {
+            busyText = null
+        }
+    }
+
+    fun deletePhoto(projectId: String, photo: io.github.nitrean.stitchyaid.core.model.ProgressPhoto) {
+        viewModelScope.launch { photos.delete(projectId, photo.file) }
+        changeProject(projectId) { it.copy(photos = it.photos.filterNot { p -> p.file == photo.file }, updatedAt = System.currentTimeMillis()) }
+    }
+
+    /** Changes a project that may also be open in the Stitcher, keeping both copies the same. */
+    private fun changeProject(id: String, change: (Project) -> Project) {
+        val c = chart
+        if (c != null && c.project.id == id) {
+            c.project = change(c.project)
+            dirty = true
+            saveNow()
+        } else {
+            updateProject(id, change)
+        }
+    }
+
+    // ---- Backups ------------------------------------------------------------
+
+    /** A file name for a new backup, such as "Needlework 2026-12-10.needlework". */
+    fun backupName(project: Project? = null): String {
+        val date = java.time.LocalDate.now().toString()
+        val what = project?.pattern?.title?.replace(Regex("[\\/:*?\"<>|]"), " ")?.trim()?.take(40) ?: "Needlework"
+        return "$what $date.${io.github.nitrean.stitchyaid.core.io.Backup.EXTENSION}"
+    }
+
+    private suspend fun backupBytes(list: List<Project>): ByteArray = withContext(Dispatchers.IO) {
+        val pictures = LinkedHashMap<String, ByteArray>()
+        for (p in list) for (ph in p.photos) photos.read(p.id, ph.file)?.let { pictures["${p.id}/${ph.file}"] = it }
+        io.github.nitrean.stitchyaid.core.io.Backup.write(list, pictures, System.currentTimeMillis())
+    }
+
+    /** Saves every pattern, with progress, history, notes and photos, to the file the person picked. */
+    fun writeBackup(uri: Uri) {
+        saveNow()
+        viewModelScope.launch {
+            busyText = "Saving the backup…"
+            try {
+                val bytes = backupBytes(active)
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null
+                    }.getOrDefault(false)
+                }
+                settings.changeLastBackup(if (ok) System.currentTimeMillis() else settings.lastBackup)
+                notice = if (ok) Notice("Backup saved", "${active.size} ${if (active.size == 1) "pattern" else "patterns"} saved. Open this file in Needlework on any phone or tablet to carry on there.")
+                else Notice("Couldn't save the backup", "The backup could not be written there. Please pick another place.")
+            } finally {
+                busyText = null
+            }
+        }
+    }
+
+    /** Sends one pattern with its progress to another app (email, messages, cloud storage, Nearby Share). */
+    fun shareProject(context: Context, id: String) {
+        saveNow()
+        val p = projects.firstOrNull { it.id == id } ?: return
+        viewModelScope.launch {
+            val bytes = backupBytes(listOf(p))
+            val file = withContext(Dispatchers.IO) {
+                val dir = File(getApplication<Application>().cacheDir, "backups").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+                File(dir, backupName(p)).also { it.writeBytes(bytes) }
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = io.github.nitrean.stitchyaid.core.io.Backup.MIME
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, p.pattern.title)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { context.startActivity(android.content.Intent.createChooser(send, "Send \"${p.pattern.title}\"")) }
+                .onFailure { notice = Notice("Nothing to send with", "No app on this device can send files.") }
+        }
+    }
+
+    /** Opens a backup: new patterns are added, and patterns already here take the newer progress. */
+    private suspend fun restore(backup: io.github.nitrean.stitchyaid.core.io.Backup.Contents) {
+        saveNow(flushTime = true)
+        val merged = io.github.nitrean.stitchyaid.core.io.Backup.merge(projects, backup.projects)
+        val before = projects.associateBy { it.id }
+        val openId = chart?.project?.id
+        for (p in merged.projects) {
+            val old = before[p.id]
+            if (old == null || old.updatedAt != p.updatedAt || old.photos.size != p.photos.size) {
+                if (p.id == openId) home()
+                repo.save(p)
+            }
+        }
+        for ((key, bytes) in backup.photos) {
+            val (id, file) = key.split('/', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+            if (file.isNotBlank() && merged.projects.any { it.id == id }) photos.put(id, file, bytes)
+        }
+        projects = merged.projects
+        val parts = listOfNotNull(
+            if (merged.added > 0) "${merged.added} new ${if (merged.added == 1) "pattern" else "patterns"} added" else null,
+            if (merged.updated > 0) "${merged.updated} brought up to date" else null,
+            if (merged.unchanged > 0) "${merged.unchanged} already up to date here" else null,
+        )
+        notice = Notice("Backup opened", parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ".")
+        if (backup.projects.size == 1) openProject(backup.projects.single().id)
+    }
+
     /** Saves shortly after the last change, so there is never a Save button to forget. */
     private fun scheduleSave() {
         saveJob?.cancel()
@@ -767,14 +1017,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun saveNow() {
+    fun saveNow(flushTime: Boolean = false) {
         val c = chart ?: return
         if (!dirty) return
         dirty = false
         val now = System.currentTimeMillis()
         val today = io.github.nitrean.stitchyaid.ui.common.ProjectInfo.today(now)
+        // Whole minutes of stitching time go into the history; the rest waits (or is rounded when leaving).
+        val minutes = if (flushTime) (c.unsavedSeconds + 30) / 60 else c.unsavedSeconds / 60
+        c.unsavedSeconds = if (flushTime) 0 else c.unsavedSeconds - minutes * 60
         val written = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), now)
-        val updated = written.copy(history = io.github.nitrean.stitchyaid.core.progress.History.record(written.history, today, c.tracker.doneStitches))
+        val finished = c.tracker.everythingDone
+        val updated = written.copy(
+            history = io.github.nitrean.stitchyaid.core.progress.History.record(written.history, today, c.tracker.doneStitches, minutes),
+            finishedAt = if (finished) (c.project.finishedAt ?: now) else null,
+        )
         c.project = updated
         projects = projects.map { if (it.id == updated.id) updated else it }
         viewModelScope.launch(NonCancellable) { repo.save(updated) }
@@ -791,5 +1048,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val SAVE_DELAY_MS = 800L
         private const val MAX_FILE_BYTES = 60 * 1024 * 1024
         private const val SYMBOL_SAMPLE_PX = 64
+        /** The timer stops by itself after this long without a touch (the stitcher has gone away). */
+        private const val TIMER_IDLE_MS = 20 * 60 * 1000L
     }
 }

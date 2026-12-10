@@ -5,16 +5,75 @@ import io.github.nitrean.stitchyaid.core.model.GoalPeriod
 
 /** Progress over the weeks, from the daily totals saved with a project. */
 object History {
-    /** Keeps today's total up to date, adding a new day when needed. At most about two years are kept. */
-    fun record(history: List<DayProgress>, day: Long, done: Int): List<DayProgress> {
+    /**
+     * Keeps today's total up to date, adding a new day when needed, and adds [addMinutes] of stitching
+     * time to today. Every day is kept, so the history never resets.
+     */
+    fun record(history: List<DayProgress>, day: Long, done: Int, addMinutes: Int = 0): List<DayProgress> {
         val last = history.lastOrNull()
-        val updated = when {
-            last == null -> if (done == 0) history else listOf(DayProgress(day, done))
-            last.day == day -> if (last.done == done) history else history.dropLast(1) + DayProgress(day, done)
-            last.day < day -> if (last.done == done) history else history + DayProgress(day, done)
+        val extra = addMinutes.coerceAtLeast(0)
+        return when {
+            last == null -> if (done == 0 && extra == 0) history else listOf(DayProgress(day, done, extra))
+            last.day == day -> if (last.done == done && extra == 0) history else history.dropLast(1) + DayProgress(day, done, last.minutes + extra)
+            last.day < day -> if (last.done == done && extra == 0) history else history + DayProgress(day, done, extra)
             else -> history // The clock went back; leave the record alone.
         }
-        return if (updated.size > 800) updated.takeLast(800) else updated
+    }
+
+    /** Minutes spent stitching in total. */
+    fun totalMinutes(history: List<DayProgress>): Int = history.sumOf { it.minutes }
+
+    /** Minutes spent stitching on [day]. */
+    fun minutesOn(history: List<DayProgress>, day: Long): Int = history.lastOrNull { it.day == day }?.minutes ?: 0
+
+    /** The first day anything was stitched or timed, or null. */
+    fun firstDay(history: List<DayProgress>): Long? = history.firstOrNull { it.done > 0 || it.minutes > 0 }?.day
+
+    /**
+     * Stitches per calendar day lately: what was done over the last [window] days (or since the
+     * first day, if that is more recent) divided by those days. 0 when nothing was done.
+     */
+    fun recentPace(history: List<DayProgress>, today: Long, window: Int = 28): Double {
+        val first = firstDay(history) ?: return 0.0
+        val from = maxOf(first - 1, today - window)
+        val days = (today - from).coerceAtLeast(1)
+        val done = (doneBy(history, today) - doneBy(history, from)).coerceAtLeast(0)
+        return done.toDouble() / days
+    }
+
+    /**
+     * The day the pattern should be finished at the recent pace, or null when there is no pace yet
+     * (or it's already finished). [left] is the stitches still to do.
+     */
+    fun estimatedFinish(history: List<DayProgress>, today: Long, left: Int): Long? {
+        if (left <= 0) return null
+        val pace = recentPace(history, today)
+        if (pace <= 0.0) return null
+        val days = kotlin.math.ceil(left / pace).toLong()
+        if (days > 365L * 100) return null
+        return today + days
+    }
+
+    /** Stitches an hour, from the days with time recorded; 0 when no time has been recorded. */
+    fun stitchesPerHour(history: List<DayProgress>): Int {
+        var minutes = 0
+        var stitches = 0
+        var prev = 0
+        for (d in history) {
+            if (d.minutes > 0) {
+                minutes += d.minutes
+                stitches += (d.done - prev).coerceAtLeast(0)
+            }
+            prev = d.done
+        }
+        return if (minutes < 10) 0 else (stitches * 60L / minutes).toInt()
+    }
+
+    /** Stitches done on each day of the month holding [anyDay], from the 1st: for the stitching calendar. */
+    fun month(history: List<DayProgress>, anyDay: Long): List<Int> {
+        val first = java.time.LocalDate.ofEpochDay(anyDay).withDayOfMonth(1)
+        val start = first.toEpochDay()
+        return (0 until first.lengthOfMonth()).map { doneOn(history, start + it) }
     }
 
     /** Total done at the end of [day]: the last record on or before it. */
