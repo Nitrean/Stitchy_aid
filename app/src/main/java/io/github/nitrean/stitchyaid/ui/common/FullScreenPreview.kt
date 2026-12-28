@@ -1,32 +1,26 @@
 package io.github.nitrean.stitchyaid.ui.common
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,10 +35,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.nitrean.stitchyaid.core.model.Pattern
+import kotlin.math.max
 
 /**
  * A picture filling the whole screen. Pinch to zoom, drag to move, double tap to zoom in or back out.
@@ -89,19 +85,11 @@ fun FullScreenPreview(image: ImageBitmap, title: String, onClose: () -> Unit, pi
                     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                 }
                 Row(
-                    Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
+                    Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp).widthIn(max = 560.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilledTonalButton(onClick = { scale = 1f; offset = Offset.Zero }, modifier = Modifier.heightIn(min = 64.dp)) {
-                        Icon(Icons.Filled.FitScreen, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Whole picture")
-                    }
-                    Button(onClick = onClose, modifier = Modifier.heightIn(min = 64.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Close", style = MaterialTheme.typography.titleMedium)
-                    }
+                    ControlButton("Whole picture", Icons.Filled.FitScreen, Modifier.weight(1f)) { scale = 1f; offset = Offset.Zero }
+                    ControlButton("Close", Icons.Filled.Close, Modifier.weight(1f), onClick = onClose)
                 }
             }
         }

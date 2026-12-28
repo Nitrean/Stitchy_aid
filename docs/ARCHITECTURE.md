@@ -136,7 +136,7 @@ lives in the view model, so a fold just redraws.
 
 ## 5. Flows
 
-**Opening a file.** `MainActivity` (open with / share to) or Add new → `ImportController.importFile`
+**Opening a file.** `MainActivity` (open with / share to) or Add → `ImportController.importFile`
 → `PatternImporter.import` decides from the **bytes** (the name is only a fallback):
 pattern file → new project; backup → merge; PDF → read the drawing exactly (`PdfChartReader`),
 check it against a picture of each page, else the scanner; picture → the scanner.
@@ -157,12 +157,12 @@ Every feature, where its truth lives, who acts on it, and where it is shown and 
 
 | Feature | Truth (`core`) | Acts (`app`) | Shown on | Tested by |
 |---|---|---|---|---|
-| Open a pattern file | `io.PatternImporter`, `FormatDetector`, readers | `ImportController.importFile` | Add new, open-with | `CoreTest`, `PcStitchTest`, … |
-| Read a designer PDF | `pdf.PdfChartReader` | `ImportController` | Add new | `PdfChartTest` |
-| Scan a picture | `scan.*`, `image.*` | `ImportController` + `ScanSession` | Scanner | `ScannerTest` |
-| Free patterns | `demo.DemoPatterns` | `ImportController.addDemo` | Free patterns | `ScreenTest.freePatterns` |
+| Open a pattern file | `io.PatternImporter`, `FormatDetector`, readers | `ImportController.importFile` | Add a pattern, open-with | `CoreTest`, `PcStitchTest`, … |
+| Read a designer PDF | `pdf.PdfChartReader` | `ImportController` | Add a pattern | `PdfChartTest` |
+| Scan a picture | `scan.*`, `image.*` | `ImportController` + `ScanSession` | Scanner | `ScannerTest`, `ScreenTest.scanner` |
+| Free patterns | `demo.DemoPatterns` | `ImportController.addDemo` | Add a pattern | `ScreenTest.addPattern` |
 | Mark stitches, show stitch types | `progress.StitchHits`, `ProgressTracker`, `StitchFilter.presentIn` | `StitchingController.tap/swipeCells/undo` | Stitcher | `TrackingTest`, `ScreenTest.marking` |
-| Progress figures | `progress.ProjectSummary` (D2) | — | Home, project page, Stitcher | `ArchitectureRulesTest` |
+| Progress figures | `progress.ProjectSummary` (D2) | — | Patterns, pattern page, Stitcher | `ArchitectureRulesTest` |
 | Well done / colour done | `progress.Milestones` | `StitchingController` | Stitcher | `ArchitectureRulesTest` |
 | Stitching plan, areas, parking | `plan.StitchPlanner`, `Parking` | `StitchingController` | Stitcher plan panel | `PlannerTest` |
 | Timer, history, goals, streaks | `progress.History` | `StitchingController.saveNow`, `ProjectActions.setDailyGoal` | Project page, Stitcher | `NewFeaturesTest`, `ArchitectureRulesTest` |
@@ -173,36 +173,53 @@ Every feature, where its truth lives, who acts on it, and where it is shown and 
 | Fabric size | `threads.FabricCalculator` | — | Project page, Fix or recolour | `CoreTest` |
 | Backup and share | `io.Backup` (newer wins) | `Backups` | Settings, project page | `CoreTest` |
 | Settings | — | `AppSettings` | Settings | `ScreenTest.settings` |
+| Easier to see | — | `AppSettings`, drawn by `StitchyTheme` and `ChartLook` | First open, Settings, Stitcher → Tools | `ScreenTest.…Big`, `stitcherEasierToSee` |
 | Reopen where I was | — | `Navigator.lastScreen`, `AppViewModel` | — | — |
-| Self-update | — | `update.AppUpdater` | Home banner | — |
+| Self-update | — | `update.AppUpdater` | Patterns banner | — |
 
 ## 6. Screens and layout
 
 One activity, Compose only. Navigation is a back stack of `Screen`s in the view model, always
-starting at Home; the system Back does the same as the on-screen Back. The app reopens on the
+starting at Patterns (`Screen.Home`); the system Back does the same as the on-screen Back. The app reopens on the
 screen it was last on.
 
-| Screen | Reached from |
+There are four **main places** (`MainPlace`), always in view on the main screens; everything
+else opens from one of them and has Back:
+
+| Place | Screen | Opens |
+|---|---|---|
+| Patterns | `HomeScreen`: the last pattern with Continue, then the rest by `ProjectSummary.stage` | Pattern page |
+| Add | `AddScreen`: one tile per way to add a pattern (`AddWay`), then the free patterns | File picker, Scanner |
+| Threads | `LibraryScreen`: tabs All, To buy, My box | |
+| Settings | `SettingsScreen`: the groups in `SettingsSection` | One page per group |
+
+| Other screen | Reached from |
 |---|---|
-| Home (continue, every pattern, Add new) | start |
-| Free patterns | Home |
-| Scanner | Add new → Scan, or a picture / scanned PDF |
-| Project page (progress, goal, time, calendar, threads, fabric, photos, notes) | Home |
-| Stitcher | Project page → Continue stitching |
-| Fix or recolour | Project page |
-| Threads (sewing box) | Home, Project page |
-| Settings | Home |
+| Pattern page (tabs Progress, Colours, Diary, Details; Continue always in view) | Patterns, or a pattern just added |
+| Stitcher (panes Colours, Plan, Tools) | Pattern page and Patterns → Continue stitching |
+| Fix or recolour (tool row; tabs Colours, Rows, Pattern) | Pattern page → Details |
+| Scanner (tabs for its four steps) | Add → Scan, or a picture / scanned PDF |
+
+`Navigator.go(place)` switches place; `openAdd()`, `openLibrary(projectId)` and
+`openSettings(section)` open a place, the last two also on top of an open pattern, so Back returns
+to it. **A new way to add a pattern** is one more `AddWay` in `AddScreen`: the tiles
+make room by themselves. Don't show a way that doesn't work yet.
 
 **Rule L1 (width classes).** Layout depends on the **width available**, never on the device type:
 
 | Width | Typical device | Layout |
 |---|---|---|
-| < 600 dp | phone, folded foldable | one column; Stitcher has the chart on top and controls below |
-| 600 – 839 dp | open foldable, small tablet upright | Stitcher and editor: chart + side panel (340 dp); lists in one or two columns |
-| ≥ 840 dp | open foldable sideways, tablet | side panel 400 dp; Project page in two columns; Home grid with bigger tiles |
+| < 600 dp | phone, folded foldable | bottom bar; one column; the Stitcher has thin rows under the chart and opens its panes as sheets |
+| 600 – 839 dp | open foldable, small tablet upright | side bar; picture or chart beside a panel; Settings groups beside the picked one |
+| ≥ 840 dp | open foldable sideways, tablet | the same with a wider panel and more tiles in a row |
 
-Use the shared constants `Sizes.Medium` (600 dp) and `Sizes.Expanded` (840 dp) for these
-breakpoints; a screen doesn't invent its own.
+Ask `fitsTwoPanes(width)` and `fitsWidePanes(width)`, never the raw breakpoints: with very big
+words two panes need more width, so they count the size of the words too. Widths that hold words
+use `Dp.roomy()`.
+
+**Rule L4 (the chart comes first).** In the Stitcher the side panel is never more than half the
+width, and on a phone the rows under the chart give way (first Now, then the colour strip) when
+the height is short or the words are very big. What a row showed is still one tap away.
 
 **Rule L2.** Long text and form-like screens (Settings, notices, dialogs) cap their width
 (about 760 dp) so lines stay readable on a tablet. Nothing important sits only in a corner the
@@ -211,31 +228,62 @@ one seamless surface, so screens don't split around the hinge (half-open "tablet
 designed for).
 
 **Rule L3.** Every main screen is drawn in tests at phone, open foldable (both ways round) and
-tablet (both ways round) sizes, and the main action of each must be on screen at every size.
+tablet (both ways round) sizes, on a small phone, and with the largest words, and the main action of each must be on screen at every size.
 
 ## 7. Design rules
 
-* **D-Size.** Touch targets at least 56 dp (main actions 64–72 dp); body text at least 18 sp.
+* **D-Size.** Touch targets at least 56 dp (main actions 60 dp and up); words at least 16 sp at
+  Standard, titles and buttons bigger. Buttons grow with their words; words are never cut off to
+  fit: `FitText` for one word in a narrow button, otherwise wrap.
+* **D-See.** Everything must work with the options under *Easier to see*, separately and all
+  together (see section 7a). Never fix a text size, colour or line height in a screen: take them
+  from `MaterialTheme`. Never show a state by colour alone: a picked item is filled *and*
+  ticked, bold or marked `selected` for screen readers.
 * **D-Words.** Plain words, no jargon or file-format talk where it can be avoided. One name per
   thing everywhere (the app is *Needlework*; the stitching view is the *Stitcher*; the thread
   list is *Threads*; the editor is *Fix or recolour*).
-* **D-Frame.** Every screen uses `AppScaffold`: Back in the same top-left place with a word,
-  the title, a few labelled actions. Below 600 dp, when there are actions, the title takes its
-  own line under them rather than being squeezed.
-* **D-Fold.** Groups of choices are folds: one row with an icon and the current value; tap to
-  open, pick, and it folds away.
+* **D-Frame.** The four main places use `MainScaffold` (title and the bottom or side bar). Every
+  other screen uses `AppScaffold`: Back in the same top-left place with a word, the title, a
+  short line under it, a few labelled actions.
+* **D-Tabs.** A page with several subjects has at most four tabs (`PageTabs`) rather than a long
+  scroll; the main action stays outside them, always in view.
+* **D-Fold.** Choices that are seldom changed are folds: one row with an icon and the current
+  value; tap to open, pick, and it folds away. What is used all the time is never in a fold.
 * **D-Calm.** One accent colour (emerald), white paper and soft grey panels; light, dark or
   follow the phone; the chart can stay like the printed page.
 * **D-Safe.** Nothing is lost by a slip: Undo everywhere stitches or the pattern change, deletes
   ask once, a highlighted colour or hidden stitch types can't be marked by mistake.
 * **D-Tell.** Notices stay until OK is tapped; work that takes time shows what it is doing.
 
+## 7a. Easier to see, and the shared pieces
+
+`AppSettings` holds the options, `SeeingControls` draws them (on first open, in Settings and,
+the chart ones, in the Stitcher under Tools):
+
+| Option | Where it takes effect |
+|---|---|
+| Size of the words (`TextSize`, up to 1.65×, on top of the phone's own setting), bold | the typography in `StitchyTheme`, so dialogs and sheets follow |
+| High contrast | colour schemes in `Theme.kt`; `edge()` draws a clear border round panels and buttons |
+| Bigger symbols, darker lines, size of a square when zooming in | `ChartLook`, given to every chart by `LocalChartLook` |
+| Zoom with + and − | the Stitcher's `ChartArea` |
+
+Shared pieces in `ui/common/Components.kt`; use these before writing a new control:
+
+| Piece | For |
+|---|---|
+| `PictureAndPanel` | a picture or chart with controls: beside it on a wide screen, under it on a phone |
+| `PageTabs`, `Fold`, `Panel`, `SectionTitle` | dividing a page |
+| `LabelSlider` | a named slider with − and + for shaky hands |
+| `PickChip`, `PickRow` | one choice out of a few |
+| `SwitchRow`, `FactRow`, `SmallStep` | on or off; a name and a figure; small − and + |
+| `BigButton`, `LabelButton`, `ControlButton`, `TopBarButton` | the main action; other actions; icon over word in a row; top bar |
+
 ## 8. Testing
 
 * `core`: JUnit tests for every reader, the tracker, hits, history, planner, parking, editor,
   threads and backup (`./gradlew :core:test`).
-* `app`: screen tests run on the computer with Robolectric (no emulator), at the five sizes in
-  rule L3, check the main buttons are visible and that marking and Undo work, and save a picture
+* `app`: screen tests run on the computer with Robolectric (no emulator), at the sizes in
+  rule L3 and a small phone, as standard and with every *Easier to see* option at its largest, check the main buttons are visible and that marking and Undo work, and save a picture
   of every screen to `app/build/screenshots` (`./gradlew :app:testDebugUnitTest`). CI uploads
   the pictures.
 * CI builds the release APK on every pull request; merging to `main` publishes it.
@@ -307,3 +355,18 @@ Mapped again from the code after pass 1. What was found, and what changed.
 | Stitcher panel buttons were cut off on a phone and a folded phone ("Filter by colour: All co…") | "Colour: All" and "Stitches: All" |
 | Home showed the latest pattern twice (the big card, then again in the list) | The list below shows the other patterns, as "More patterns" |
 | Progress bars worked out `percent / 100` in each screen | `ProjectSummary.fraction` |
+
+## 13. Pass 3: the whole layout again
+
+Every screen was laid out again after comparing how other cross stitch apps and Android's own
+advice for foldables and tablets do it.
+
+| Found | Changed to |
+|---|---|
+| Threads and Settings were small buttons in Home's top bar; Add floated over the tiles | Four main places in a bottom or side bar, the picked one filled so it is easy to spot |
+| On a phone the Stitcher's controls took more than half the screen and were cut off | Thin rows under the chart; everything else in three panes |
+| Changing colour, the most common thing to do, took opening a fold | All colours in a strip (phone) or list (wide), one tap each |
+| The Welcome back card covered the chart | One line along the bottom edge |
+| The pattern page and Settings were long stacks of closed folds | Tabs, and a page per group; Continue always in view |
+| Big text depended on the phone's own setting | *Easier to see*, asked once on first open |
+| "See the whole chart" hid the first column under the row numbers | The numbers' band is kept clear |

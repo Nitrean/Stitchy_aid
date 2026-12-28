@@ -42,6 +42,15 @@ class ProjectSummary(
     /** Nothing ticked yet, of any kind. */
     val notStarted: Boolean = done == 0 && partsDone == 0 && linesDone == 0 && knotsDone == 0
 
+    /** Which list on the Patterns screen it belongs in. */
+    val stage: Stage get() = when {
+        finished -> Stage.FINISHED
+        notStarted -> Stage.NOT_STARTED
+        else -> Stage.STITCHING
+    }
+
+    enum class Stage { STITCHING, NOT_STARTED, FINISHED }
+
     // ---- Over time ----
     /** Full stitches done today: now, less what was done by the end of yesterday. */
     val doneToday: Int = (done - if (history.isEmpty()) doneAtStart else History.doneBy(history, today - 1)).coerceAtLeast(0)

@@ -3,7 +3,6 @@ package io.github.nitrean.stitchyaid.ui.scan
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,17 +11,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,22 +38,15 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +65,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -93,12 +81,20 @@ import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.BigButton
 import io.github.nitrean.stitchyaid.ui.common.FullScreenPreview
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.common.LabelSlider
+import io.github.nitrean.stitchyaid.ui.common.PageTabs
+import io.github.nitrean.stitchyaid.ui.common.PickChip
+import io.github.nitrean.stitchyaid.ui.common.PickRow
+import io.github.nitrean.stitchyaid.ui.common.PictureAndPanel
+import io.github.nitrean.stitchyaid.ui.common.SmallStep
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 /**
  * The pattern scanner: photos of a paper pattern, pictures, or a PDF go in;
@@ -117,29 +113,17 @@ fun ScanScreen(vm: AppViewModel, session: ScanSession) {
         pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
     )
 
-    AppScaffold(title = "Scan a pattern", onBack = vm.nav::back, onHome = vm.nav::home) {
+    AppScaffold(title = "Scan a pattern", onBack = vm.nav::back) {
         if (session.shots.isEmpty()) {
             SourcePicker(actions)
             return@AppScaffold
         }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= Sizes.Medium
-            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
-            val previewHeight = maxHeight * 0.45f
-            if (wide) {
-                Row(Modifier.fillMaxSize()) {
-                    Preview(session, Modifier.weight(1f).fillMaxHeight().padding(12.dp))
-                    VerticalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-                    Controls(vm, session, actions, Modifier.width(panelWidth).fillMaxHeight())
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    Preview(session, Modifier.fillMaxWidth().height(previewHeight).padding(8.dp))
-                    HorizontalDivider(thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
-                    Controls(vm, session, actions, Modifier.weight(1f).fillMaxWidth())
-                }
-            }
-        }
+        PictureAndPanel(
+            picture = { Preview(session, it.padding(8.dp)) },
+            panel = { Controls(vm, session, actions, it) },
+            panelLeft = vm.settings.panelLeft,
+            panelShare = 0.55f,
+        )
     }
 }
 
@@ -179,7 +163,7 @@ private fun Preview(session: ScanSession, modifier: Modifier) {
     Box(
         modifier
             .clip(MaterialTheme.shapes.extraLarge)
-            .background(Color(0xFFE7EFEA)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
         if (session.step == ScanStep.CROP && shot != null) {
             CornerEditor(shot.bitmap, shot.quad, { q -> session.setQuad(session.selected, q) }, Modifier.fillMaxSize())
@@ -198,14 +182,8 @@ private fun Preview(session: ScanSession, modifier: Modifier) {
             }
         }
         if (image != null) {
-            FilledTonalButton(
-                onClick = { fullScreen = true },
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).heightIn(min = 56.dp),
-            ) {
-                Icon(Icons.Filled.Fullscreen, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Full screen")
-            }
+            // Low in the middle, clear of the round handles on the corners.
+            LabelButton("Full screen", Icons.Filled.Fullscreen, { fullScreen = true }, Modifier.align(Alignment.BottomCenter).padding(12.dp))
         }
     }
     if (fullScreen && image != null) {
@@ -305,18 +283,9 @@ private fun CornerEditor(image: ImageBitmap, quad: Quad, onQuad: (Quad) -> Unit,
 @Composable
 private fun Controls(vm: AppViewModel, session: ScanSession, actions: ScanActions, modifier: Modifier) {
     Column(modifier) {
-        TabRow(selectedTabIndex = session.step.ordinal) {
-            ScanStep.entries.forEach { s ->
-                Tab(
-                    selected = session.step == s,
-                    onClick = { session.step = s },
-                    text = { Text(s.label, style = MaterialTheme.typography.titleSmall, maxLines = 1) },
-                    modifier = Modifier.heightIn(min = 64.dp),
-                )
-            }
-        }
+        PageTabs(ScanStep.entries.map { it.label }, session.step.ordinal, { session.step = ScanStep.entries[it] }, Modifier.padding(8.dp))
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (session.step) {
@@ -374,17 +343,8 @@ private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanAc
         session.shots.forEachIndexed { i, _ ->
             val selected = i == session.selected
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = selected,
-                    onClick = { session.selected = i },
-                    label = { Text(if (selected) "Photo ${i + 1} (showing)" else "Photo ${i + 1}", style = MaterialTheme.typography.titleSmall) },
-                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                )
-                OutlinedButton(onClick = { session.removeShot(i) }, modifier = Modifier.heightIn(min = 56.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Remove")
-                }
+                PickChip("Photo ${i + 1}", selected, { session.selected = i }, Modifier.weight(1f))
+                LabelButton("Remove", Icons.Filled.Close, { session.removeShot(i) }, outlined = true)
             }
         }
         if (session.shots.size < ScanSession.MAX_SHOTS) {
@@ -403,11 +363,7 @@ private fun GridControls(session: ScanSession) {
     Stepper("Squares down", s.down) { session.setCounts(s.across, it) }
     LabelButton("Count the squares for me", Icons.Filled.AutoFixHigh, session::countForMe, Modifier.fillMaxWidth(), outlined = true)
     HorizontalDivider()
-    LabeledSlider(
-        "Ignore the edges of each square",
-        "More ignores more grid lines and symbols.",
-        s.cellInset, 0f..0.45f,
-    ) { session.update(s.copy(cellInset = it)) }
+    LabelSlider("Ignore the edges of each square", s.cellInset, 0f..0.45f, { session.update(s.copy(cellInset = it)) }, help = "More ignores more grid lines and symbols.")
 }
 
 @Composable
@@ -415,36 +371,19 @@ private fun Stepper(label: String, value: Int, onChange: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Heading(label)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StepButton("−10") { onChange(value - 10) }
-            StepButton("−1") { onChange(value - 1) }
+            SmallStep("−", "One fewer") { onChange(value - 1) }
             Text(
                 if (value > 0) "$value" else "…",
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
             )
-            StepButton("+1") { onChange(value + 1) }
-            StepButton("+10") { onChange(value + 10) }
+            SmallStep("+", "One more") { onChange(value + 1) }
         }
-    }
-}
-
-@Composable
-private fun StepButton(text: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.heightIn(min = 56.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp),
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
-    ) { Text(text, style = MaterialTheme.typography.titleMedium) }
-}
-
-@Composable
-private fun LabeledSlider(label: String, help: String?, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column {
-        Heading(label)
-        if (help != null) Text(help, style = MaterialTheme.typography.bodyMedium)
-        Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.heightIn(min = 48.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LabelButton("10 fewer", null, { onChange(value - 10) }, Modifier.weight(1f), outlined = true)
+            LabelButton("10 more", null, { onChange(value + 10) }, Modifier.weight(1f), outlined = true)
+        }
     }
 }
 
@@ -452,10 +391,10 @@ private fun LabeledSlider(label: String, help: String?, value: Float, range: Clo
 private fun ColourControls(session: ScanSession) {
     val c = session.colour
     Hint("Make the colours match the paper.")
-    LabeledSlider("Clean up the paper", "Makes the paper white and takes away most of the tint.", c.cleanPaper, 0f..1f) { session.updateColour(c.copy(cleanPaper = it)) }
-    LabeledSlider("Brightness", null, c.brightness, -1f..1f) { session.updateColour(c.copy(brightness = it)) }
-    LabeledSlider("Colour strength (saturation)", null, c.saturation, -1f..1f) { session.updateColour(c.copy(saturation = it)) }
-    LabeledSlider("Shift all colours (hue)", null, c.hue, -180f..180f) { session.updateColour(c.copy(hue = it)) }
+    LabelSlider("Clean up the paper", c.cleanPaper, 0f..1f, { session.updateColour(c.copy(cleanPaper = it)) }, help = "Makes the paper white and takes away most of the tint.")
+    LabelSlider("Brightness", c.brightness, -1f..1f, { session.updateColour(c.copy(brightness = it)) })
+    LabelSlider("Colour strength (saturation)", c.saturation, -1f..1f, { session.updateColour(c.copy(saturation = it)) })
+    LabelSlider("Shift all colours (hue)", c.hue, -180f..180f, { session.updateColour(c.copy(hue = it)) })
     HorizontalDivider()
     Heading("Take out a tint")
     Text("Drag the dot towards the extra tint.", style = MaterialTheme.typography.bodyMedium)
@@ -513,21 +452,11 @@ private fun FinishControls(session: ScanSession) {
     )
     Heading("What does the chart look like?")
     val guessed = result?.style
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ChartStyle.entries.forEach { style ->
-            FilterChip(
-                selected = (s.style ?: guessed) == style,
-                onClick = { session.update(s.copy(style = style)) },
-                label = { Text(style.label + if (s.style == null && guessed == style) " (worked out)" else "", style = MaterialTheme.typography.titleSmall) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            )
-        }
-    }
-    LabeledSlider(
+    PickRow(ChartStyle.entries, s.style ?: guessed, { it.label + if (s.style == null && guessed == it) " (worked out)" else "" }, { session.update(s.copy(style = it)) })
+    LabelSlider(
         if ((s.style ?: guessed) == ChartStyle.SYMBOLS) "Treat similar symbols as the same" else "Merge similar colours",
-        "Right: merge more. Left: keep apart.",
-        s.merge, 0f..1f,
-    ) { session.update(s.copy(merge = it)) }
+        s.merge, 0f..1f, { session.update(s.copy(merge = it)) }, help = "Right: merge more. Left: keep apart.",
+    )
 
     if (session.isPdf) {
         HorizontalDivider()

@@ -8,9 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import io.github.nitrean.stitchyaid.data.ThemeChoice
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.StitchyRoot
 import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
@@ -27,12 +27,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
-            val dark = when (viewModel.settings.theme) {
-                ThemeChoice.LIGHT -> false
-                ThemeChoice.DARK -> true
-                ThemeChoice.SYSTEM -> isSystemInDarkTheme()
-            }
-            StitchyTheme(dark = dark) {
+            StitchyTheme(viewModel.settings) {
                 StitchyRoot(viewModel)
                 updater.ready?.let { u ->
                     ConfirmDialog(

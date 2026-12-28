@@ -6,11 +6,12 @@ import androidx.compose.runtime.mutableStateListOf
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
     data object Home : Screen
-    /** The free patterns that come with the app. */
-    data object Demos : Screen
+    /** Add a pattern: open a file, scan paper, or take one of the free patterns. */
+    data object Add : Screen
     /** One pattern: its progress, colours and weeks, with Continue stitching. */
     data class Project(val projectId: String) : Screen
-    data object Settings : Screen
+    /** Settings: the list of groups, or one group's page when [section] is set. */
+    data class Settings(val section: SettingsSection? = null) : Screen
     /** The stitching view (called the Stitcher in the app). */
     data class Chart(val projectId: String) : Screen
     /** Threads: all projects, or one when [projectId] is set. */
@@ -21,6 +22,18 @@ sealed interface Screen {
     data class Edit(val projectId: String) : Screen
 }
 
+/** The groups on the Settings screen, the one for poor eyesight first. */
+enum class SettingsSection(val label: String) {
+    SEEING("Easier to see"),
+    STITCHING("Stitching"),
+    CHART("On the chart"),
+    BACKUP("Backup"),
+    ABOUT("Updates and about"),
+}
+
+/** The four places in the bar at the bottom (or down the side on a wide screen). */
+enum class MainPlace(val label: String) { PATTERNS("Patterns"), ADD("Add"), THREADS("Threads"), SETTINGS("Settings") }
+
 /**
  * The back stack, and nothing else: which screen is showing and how to go back. The app reopens on
  * the screen it was last on. Whoever owns a screen's state is told when it is left ([onLeaving]),
@@ -29,6 +42,29 @@ sealed interface Screen {
 class Navigator(private val prefs: SharedPreferences) {
     val backStack = mutableStateListOf<Screen>(Screen.Home)
     val current: Screen get() = backStack.last()
+
+    /** Which of the main places is showing, or null on a page opened from one (those have a Back button instead). */
+    val place: MainPlace? get() {
+        val second = backStack.getOrNull(1) ?: return MainPlace.PATTERNS
+        return when {
+            second is Screen.Settings -> MainPlace.SETTINGS
+            backStack.size > 2 -> null
+            second is Screen.Add -> MainPlace.ADD
+            second is Screen.Library && second.projectId == null -> MainPlace.THREADS
+            else -> null
+        }
+    }
+
+    /** Goes to one of the main places. Back from there always leads to Patterns. */
+    fun go(to: MainPlace) {
+        home()
+        when (to) {
+            MainPlace.PATTERNS -> Unit
+            MainPlace.ADD -> navigate(Screen.Add)
+            MainPlace.THREADS -> navigate(Screen.Library())
+            MainPlace.SETTINGS -> navigate(Screen.Settings())
+        }
+    }
 
     /** Called just before a screen leaves the stack. */
     var onLeaving: (Screen) -> Unit = {}
@@ -61,12 +97,18 @@ class Navigator(private val prefs: SharedPreferences) {
 
     /** Shows a pattern's page, closing the Stitcher, the editor or another pattern's page on the way. */
     fun openProject(id: String) {
-        popWhile { it is Screen.Chart || it is Screen.Project || it is Screen.Demos || it is Screen.Edit }
+        popWhile { it is Screen.Chart || it is Screen.Project || it is Screen.Add || it is Screen.Edit }
         navigate(Screen.Project(id))
     }
 
-    fun openDemos() = navigate(Screen.Demos)
-    fun openSettings() = navigate(Screen.Settings)
+    fun openAdd() = go(MainPlace.ADD)
+    fun openSettings(section: SettingsSection? = null) = navigate(Screen.Settings(section))
+
+    /** On a wide screen the groups and one group's page sit side by side: swap the page, don't stack it. */
+    fun showSettingsBeside(section: SettingsSection) {
+        if (current is Screen.Settings) backStack[backStack.lastIndex] = Screen.Settings(section)
+    }
+
     fun openLibrary(projectId: String? = null) = navigate(Screen.Library(projectId))
 
     /** Takes the top screen off without the usual leaving step (it was only passed through). */
@@ -79,8 +121,8 @@ class Navigator(private val prefs: SharedPreferences) {
 
     private fun remember(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.Demos, Screen.Scan -> "home"
-            Screen.Settings -> "settings"
+            Screen.Home, Screen.Add, Screen.Scan -> "home"
+            is Screen.Settings -> "settings"
             is Screen.Library -> "library"
             is Screen.Project -> "project:${screen.projectId}"
             is Screen.Chart -> "chart:${screen.projectId}"

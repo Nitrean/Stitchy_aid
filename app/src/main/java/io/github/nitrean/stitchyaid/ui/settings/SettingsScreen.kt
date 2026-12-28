@@ -1,11 +1,12 @@
 package io.github.nitrean.stitchyaid.ui.settings
 
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,22 +17,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Numbers
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Save
@@ -41,156 +39,189 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WavingHand
-import androidx.compose.material.icons.outlined.Spa
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.StitchyApp
+import io.github.nitrean.stitchyaid.core.io.Backup
 import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
-import io.github.nitrean.stitchyaid.data.ThemeChoice
 import io.github.nitrean.stitchyaid.ui.AppViewModel
+import io.github.nitrean.stitchyaid.ui.app.MainPlace
+import io.github.nitrean.stitchyaid.ui.app.SettingsSection
+import io.github.nitrean.stitchyaid.ui.chart.icon
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
-import io.github.nitrean.stitchyaid.ui.common.Fold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import io.github.nitrean.stitchyaid.ui.common.MainScaffold
 import io.github.nitrean.stitchyaid.ui.common.Panel
-import io.github.nitrean.stitchyaid.ui.common.SectionTitle
+import io.github.nitrean.stitchyaid.ui.common.PickRow
+import io.github.nitrean.stitchyaid.ui.common.SwitchRow
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
+import io.github.nitrean.stitchyaid.ui.theme.fitsTwoPanes
 import io.github.nitrean.stitchyaid.update.UpdateStatus
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.launch
 
-/** Settings, each group folded away until opened. */
+private val SettingsSection.icon: ImageVector
+    get() = when (this) {
+        SettingsSection.SEEING -> Icons.Filled.Visibility
+        SettingsSection.STITCHING -> Icons.Filled.TouchApp
+        SettingsSection.CHART -> Icons.Filled.GridOn
+        SettingsSection.BACKUP -> Icons.Filled.Save
+        SettingsSection.ABOUT -> Icons.Filled.Info
+    }
+
+/**
+ * Settings: a short list of groups. On a phone a group opens on its own page; on an open foldable
+ * or tablet the groups stay on the left and the picked one shows beside them.
+ */
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-fun SettingsScreen(vm: AppViewModel) {
-    val s = vm.settings
-    val saveBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument(io.github.nitrean.stitchyaid.core.io.Backup.MIME),
-    ) { uri -> if (uri != null) vm.backups.writeBackup(uri) }
-    val openBackup = androidx.activity.compose.rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) vm.importing.importFile(uri) }
-    AppScaffold(title = "Settings", onBack = vm.nav::back, onHome = null) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Fold("Stitching", Icons.Filled.TouchApp) {
-                    SwitchRow("Ask how to start", Icons.Filled.Flag, s.askHowToStart, s::changeAskHowToStart)
-                    SwitchRow("Keep screen on", Icons.Filled.LightMode, s.keepScreenOn, s::changeKeepScreenOn)
-                    SwitchRow("Buzz on each mark", Icons.Filled.Vibration, s.vibrate, s::changeVibrate)
-                    SwitchRow("Panel on the left", Icons.Filled.VerticalSplit, s.panelLeft, s::changePanelLeft)
-                }
-                Fold("On the chart", Icons.Filled.Visibility) {
-                    SwitchRow("Stitching guide (next stitches)", Icons.Filled.Route, s.showGuide, s::changeShowGuide)
-                    SwitchRow("\"Now\" card", Icons.Filled.PlayArrow, s.showNowCard, s::changeShowNowCard)
-                    SwitchRow("P flags (parking)", Icons.Filled.LocalParking, s.showParking, s::changeShowParking)
-                    SwitchRow("Orange border on last stitches", Icons.Filled.History, s.showRecent, s::changeShowRecent)
-                    SwitchRow("Thick line every 10", Icons.Filled.GridOn, s.showTens, s::changeShowTens)
-                    SwitchRow("Row and column numbers", Icons.Filled.Numbers, s.showRulers, s::changeShowRulers)
-                    SwitchRow("Centre mark", Icons.Filled.CenterFocusStrong, s.showCentre, s::changeShowCentre)
-                    SwitchRow("Welcome back note", Icons.Filled.WavingHand, s.showWelcome, s::changeShowWelcome)
-                }
-                Fold("New patterns", Icons.Filled.Route, value = s.defaultStrategy.label) { close ->
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (st in PlanStrategy.entries) Chip(st.label, s.defaultStrategy == st) { s.changeDefaultStrategy(st); close() }
+fun SettingsScreen(vm: AppViewModel, section: SettingsSection?) {
+    // Opened from inside a pattern: just that page, with Back to where the stitcher was.
+    if (vm.nav.place != MainPlace.SETTINGS) {
+        AppScaffold((section ?: SettingsSection.SEEING).label, onBack = vm.nav::back) { SectionPage(vm, section ?: SettingsSection.SEEING) }
+        return
+    }
+    BoxWithConstraints {
+        val wide = fitsTwoPanes(maxWidth)
+        if (!wide && section != null) {
+            AppScaffold(section.label, onBack = vm.nav::back) { SectionPage(vm, section) }
+        } else {
+            MainScaffold(vm.nav, "Settings") {
+                if (wide) {
+                    val shown = section ?: SettingsSection.SEEING
+                    Row(Modifier.fillMaxSize()) {
+                        SectionList(vm, shown, Modifier.weight(0.4f).widthIn(max = 380.dp)) { vm.nav.showSettingsBeside(it) }
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Box(Modifier.weight(0.6f)) { SectionPage(vm, shown) }
                     }
+                } else {
+                    SectionList(vm, null, Modifier.fillMaxWidth()) { vm.nav.openSettings(it) }
                 }
-                Fold("Look", Icons.Filled.Palette, value = s.theme.label) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (t in ThemeChoice.entries) Chip(t.label, s.theme == t) { s.changeTheme(t) }
-                    }
-                    SwitchRow("Chart like the printed page", Icons.Filled.GridOn, s.paperLook, s::changePaperLook)
-                    Text("Lines every 10", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((name, rgb) in listOf("Usual" to 0, "Black" to 0x010101, "Blue" to 0x1565C0, "Red" to 0xC62828, "Green" to 0x2E7D32, "Orange" to 0xEF6C00)) {
-                            Chip(name, s.lineColor == rgb) { s.changeLineColor(rgb) }
-                        }
-                    }
-                }
-                val last = s.lastBackup
-                Fold("Backup", Icons.Filled.Backup, value = if (last == 0L) "Never saved" else "Last saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(last))) {
-                    Text(
-                        "One file with every pattern, your progress, time, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there. Opening it again later brings the newer progress across.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backups.backupName()) }, outlined = false, modifier = Modifier.fillMaxWidth())
-                    LabelButton("Open a backup", Icons.Filled.FolderOpen, { openBackup.launch(arrayOf("*/*")) }, outlined = true, modifier = Modifier.fillMaxWidth())
-                }
-                Fold("Free patterns", Icons.Outlined.Spa) {
-                    LabelButton("Open free patterns", Icons.Outlined.Spa, vm.nav::openDemos, outlined = true)
-                }
-                UpdatePanel()
-                Fold("About", Icons.Filled.Info) {
-                    Text("Needlework · free and open source (GNU GPL) · no adverts, accounts or subscriptions", style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.size(24.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Divider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-
-@Composable
-private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(text, style = MaterialTheme.typography.labelLarge) },
-        modifier = Modifier.heightIn(min = 56.dp),
-    )
-}
-
-@Composable
-private fun SwitchRow(title: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        // The row handles the tap, so the switch only shows the state.
-        Switch(checked = checked, onCheckedChange = null)
+private fun SectionList(vm: AppViewModel, shown: SettingsSection?, modifier: Modifier, onPick: (SettingsSection) -> Unit) {
+    val s = vm.settings
+    Column(modifier.verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (section in SettingsSection.entries) {
+            val on = section == shown
+            val value = when (section) {
+                SettingsSection.SEEING -> "Words: ${s.textSize.label.lowercase()}" + if (s.highContrast) ", high contrast" else ""
+                SettingsSection.STITCHING -> s.defaultStrategy.label
+                SettingsSection.CHART -> "Lines, numbers and helpers"
+                SettingsSection.BACKUP -> lastBackupText(s.lastBackup)
+                SettingsSection.ABOUT -> "Free and open source"
+            }
+            Panel(
+                Modifier.fillMaxWidth().semantics { selected = on }, onClick = { onPick(section) }, padding = 14.dp,
+                color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(section.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(section.label, style = MaterialTheme.typography.titleSmall)
+                        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (shown == null || on) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
     }
 }
 
+private fun lastBackupText(at: Long) = if (at == 0L) "Never saved" else "Saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))
+
 @Composable
-private fun LinkRow(title: String, text: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SectionPage(vm: AppViewModel, section: SettingsSection) {
+    val s = vm.settings
+    // A new group starts at its top.
+    key(section) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Sizes.ScreenPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.widthIn(max = Sizes.ReadingWidth).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Sizes.Gap)) {
+                when (section) {
+                    SettingsSection.SEEING -> {
+                        SeeingControls(s)
+                        Panel(Modifier.fillMaxWidth()) {
+                            Text("The chart", style = MaterialTheme.typography.titleMedium)
+                            ChartSeeingControls(s)
+                        }
+                    }
+                    SettingsSection.STITCHING -> {
+                        Panel(Modifier.fillMaxWidth()) {
+                            SwitchRow("Ask how to start", Icons.Filled.Flag, s.askHowToStart, s::changeAskHowToStart, help = "The first time you open a pattern")
+                            SwitchRow("Keep the screen on", Icons.Filled.LightMode, s.keepScreenOn, s::changeKeepScreenOn)
+                            SwitchRow("Buzz on each mark", Icons.Filled.Vibration, s.vibrate, s::changeVibrate)
+                            SwitchRow("Panel on the left", Icons.Filled.VerticalSplit, s.panelLeft, s::changePanelLeft, help = "On an open foldable or tablet")
+                        }
+                        Panel(Modifier.fillMaxWidth()) {
+                            Text("New patterns: work by", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+                            PickRow(PlanStrategy.entries, s.defaultStrategy, { it.label }, s::changeDefaultStrategy, icon = { it.icon })
+                        }
+                    }
+                    SettingsSection.CHART -> {
+                        Panel(Modifier.fillMaxWidth()) {
+                            SwitchRow("Stitching guide", Icons.Filled.Route, s.showGuide, s::changeShowGuide, help = "Dots on the next stitches")
+                            SwitchRow("\"Now\" line", Icons.Filled.PlayArrow, s.showNowCard, s::changeShowNowCard, help = "What to stitch next, in words")
+                            SwitchRow("P flags", Icons.Filled.LocalParking, s.showParking, s::changeShowParking, help = "Where threads are parked")
+                            SwitchRow("Orange border on last stitches", Icons.Filled.BorderOuter, s.showRecent, s::changeShowRecent)
+                            SwitchRow("Row and column numbers", Icons.Filled.Numbers, s.showRulers, s::changeShowRulers)
+                            SwitchRow("Centre mark", Icons.Filled.CenterFocusStrong, s.showCentre, s::changeShowCentre)
+                            SwitchRow("Welcome back note", Icons.Filled.WavingHand, s.showWelcome, s::changeShowWelcome)
+                        }
+                        Panel(Modifier.fillMaxWidth()) {
+                            SwitchRow("Thick line every 10", Icons.Filled.GridOn, s.showTens, s::changeShowTens)
+                            if (s.showTens) PickRow(LINE_COLOURS, LINE_COLOURS.firstOrNull { it.second == s.lineColor }, { it.first }, { s.changeLineColor(it.second) })
+                        }
+                    }
+                    SettingsSection.BACKUP -> BackupPage(vm)
+                    SettingsSection.ABOUT -> {
+                        UpdatePanel()
+                        Panel(Modifier.fillMaxWidth()) {
+                            Text("Needlework", style = MaterialTheme.typography.titleMedium)
+                            Text("Free and open source (GNU GPL). No adverts, accounts or subscriptions.", style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val LINE_COLOURS = listOf("Usual" to 0, "Black" to 0x010101, "Blue" to 0x1565C0, "Red" to 0xC62828, "Green" to 0x2E7D32, "Orange" to 0xEF6C00)
+
+@Composable
+private fun BackupPage(vm: AppViewModel) {
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri -> if (uri != null) vm.backups.writeBackup(uri) }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importing.importFile(uri) }
+    Panel(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(lastBackupText(vm.settings.lastBackup), style = MaterialTheme.typography.titleMedium)
+            Text("One file with every pattern, your progress, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there.", style = MaterialTheme.typography.bodyLarge)
+            LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backups.backupName()) }, modifier = Modifier.fillMaxWidth())
+            LabelButton("Open a backup", Icons.Filled.FolderOpen, { openBackup.launch(arrayOf("*/*")) }, outlined = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -201,17 +232,20 @@ private fun UpdatePanel() {
     val updater = (LocalContext.current.applicationContext as StitchyApp).updater
     val scope = rememberCoroutineScope()
     val installed = remember { runCatching { updater.installedVersion }.getOrDefault(0L) }
-    val (title, subtitle) = when (val st = updater.status) {
-        UpdateStatus.Idle -> "Check for updates" to "Build $installed"
-        UpdateStatus.Checking -> "Checking…" to "Build $installed"
-        is UpdateStatus.Downloading -> "Downloading… ${st.percent}%" to "Build ${st.build}"
-        is UpdateStatus.UpToDate -> "Up to date" to "Build ${st.build}"
-        is UpdateStatus.Ready -> "Install update" to "Build ${st.build}"
-        UpdateStatus.Failed -> "Couldn't check" to "No internet? Tap to try again"
+    val (state, action) = when (val st = updater.status) {
+        UpdateStatus.Idle -> "Build $installed" to "Check for updates"
+        UpdateStatus.Checking -> "Checking…" to null
+        is UpdateStatus.Downloading -> "Downloading build ${st.build}: ${st.percent}%" to null
+        is UpdateStatus.UpToDate -> "Up to date (build ${st.build})" to "Check again"
+        is UpdateStatus.Ready -> "Build ${st.build} is ready" to "Install update"
+        UpdateStatus.Failed -> "Couldn't check. Is there internet?" to "Try again"
     }
-    Panel(modifier = Modifier.fillMaxWidth(), padding = 4.dp) {
-        LinkRow(title, subtitle, Icons.Filled.SystemUpdate) {
-            if (updater.status is UpdateStatus.Ready) updater.askAgain() else scope.launch { updater.checkNow() }
+    Panel(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(state, style = MaterialTheme.typography.titleMedium)
+            if (action != null) LabelButton(action, Icons.Filled.SystemUpdate, {
+                if (updater.status is UpdateStatus.Ready) updater.askAgain() else scope.launch { updater.checkNow() }
+            }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

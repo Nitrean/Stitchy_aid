@@ -2,7 +2,6 @@ package io.github.nitrean.stitchyaid.ui.chart
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,37 +32,41 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,11 +76,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
@@ -87,12 +87,36 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.github.nitrean.stitchyaid.core.model.ViewState
 import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.chart.ChartSession
+import io.github.nitrean.stitchyaid.ui.app.SettingsSection
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
+import io.github.nitrean.stitchyaid.ui.common.ControlButton
+import io.github.nitrean.stitchyaid.ui.common.Fold
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
-import io.github.nitrean.stitchyaid.ui.theme.Sizes
+import io.github.nitrean.stitchyaid.ui.common.PageTabs
+import io.github.nitrean.stitchyaid.ui.common.PickChip
+import io.github.nitrean.stitchyaid.ui.common.TopBarButton
+import io.github.nitrean.stitchyaid.ui.settings.ChartSeeingControls
+import io.github.nitrean.stitchyaid.ui.theme.fitsTwoPanes
+import io.github.nitrean.stitchyaid.ui.theme.fitsWidePanes
+import io.github.nitrean.stitchyaid.ui.theme.roomy
+import io.github.nitrean.stitchyaid.ui.theme.textRoom
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
+/** What the stitching panel shows: on a phone each opens over the chart, on a wide screen they are tabs beside it. */
+private enum class Pane(val label: String, val icon: ImageVector) {
+    COLOURS("Colours", Icons.Filled.Palette),
+    PLAN("Plan", Icons.Filled.Route),
+    TOOLS("Tools", Icons.Filled.Tune),
+}
+
+/**
+ * The Stitcher. The chart gets the screen. On a phone there are three thin rows under it: what to
+ * stitch now, the colours, and Undo, Colours, Plan and Tools. On an open foldable or a tablet the
+ * same three panes sit beside the chart as tabs, with Undo always at the bottom.
+ */
 @Composable
 fun ChartScreen(vm: AppViewModel, session: ChartSession) {
     val pattern = session.project.pattern
@@ -114,21 +138,18 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 
     // The plan is worked out again after every change, a moment after the last tap.
     LaunchedEffect(session, session.version, session.highlight, session.planSettings) {
-        kotlinx.coroutines.delay(150)
+        delay(150)
         vm.stitching.refreshPlan(session)
     }
     // The stitching timer counts while the Stitcher is open.
     LaunchedEffect(session) {
         while (true) {
-            kotlinx.coroutines.delay(1000)
+            delay(1000)
             vm.stitching.tickTimer()
         }
     }
     if (session.noteCell >= 0) NoteDialog(vm, session)
-    var showPlanSheet by remember { mutableStateOf(false) }
     if (session.showStartGuide) StartGuide(vm, session)
-    if (showPlanSheet) PlanSheet(vm, session, viewport, onViewChanged) { showPlanSheet = false }
-    val openPlan = { showPlanSheet = true }
 
     // Full screen: the chart only, without the system bars. Back leaves full screen first.
     BackHandler(enabled = session.fullScreen) { session.fullScreen = false }
@@ -146,68 +167,147 @@ fun ChartScreen(vm: AppViewModel, session: ChartSession) {
 
     if (session.fullScreen) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            ChartArea(vm, session, viewport, onViewChanged, Modifier.fillMaxSize())
+            ChartArea(vm, session, viewport, onViewChanged, Modifier.fillMaxSize(), sayColour = true, sayLocked = true)
             Row(
                 Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 UndoButton(vm, session, Modifier)
-                Button(onClick = { session.fullScreen = false }, modifier = Modifier.heightIn(min = 72.dp)) {
-                    Icon(Icons.Filled.FullscreenExit, contentDescription = null, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Exit full screen", style = MaterialTheme.typography.titleMedium)
-                }
+                LabelButton("Close", Icons.Filled.FullscreenExit, { session.fullScreen = false })
             }
         }
         return
     }
 
-    AppScaffold(title = pattern.title, onBack = vm.nav::back, onHome = null) {
+    var sheet by remember { mutableStateOf<Pane?>(null) }
+    var tab by rememberSaveable { mutableStateOf(Pane.COLOURS) }
+    AppScaffold(title = pattern.title, onBack = vm.nav::back, subtitle = progressLine(session)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= Sizes.Medium
-            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
-            val controlsHeight = minOf(460.dp, maxHeight * 0.45f)
-            if (wide) {
+            if (fitsTwoPanes(maxWidth)) {
                 val left = vm.settings.panelLeft
+                val panelWidth = minOf(maxWidth / 2, (if (fitsWidePanes(maxWidth)) 390.dp else 320.dp).roomy())
                 Row(Modifier.fillMaxSize()) {
                     val panel: @Composable () -> Unit = {
-                        if (session.panelOpen) {
-                            SidePanel(vm, session, viewport, onViewChanged, openPlan, Modifier.width(panelWidth).fillMaxHeight())
-                        } else {
-                            FoldedPanel(vm, session, Modifier.width(104.dp).fillMaxHeight())
-                        }
+                        if (session.panelOpen) SidePanel(vm, session, viewport, onViewChanged, tab, { tab = it }, Modifier.width(panelWidth).fillMaxHeight())
+                        else FoldedPanel(vm, session, Modifier.width(92.dp.roomy()).fillMaxHeight()) { tab = it }
                     }
                     if (left) { panel(); VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
-                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight())
+                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxHeight(), sayColour = !session.panelOpen || tab != Pane.COLOURS)
                     if (!left) { VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant); panel() }
                 }
             } else {
-                // Narrow screens, such as a folded phone: chart on top, big controls below.
+                // The chart keeps about half the height: on a small phone, a phone held sideways or with
+                // very big words, first the Now line and then the colours give up their row. Both are
+                // still one tap away under Plan and Colours.
+                val room = maxHeight / textRoom()
+                val nowFits = room > 460.dp
+                val coloursFit = room > 400.dp
                 Column(Modifier.fillMaxSize()) {
-                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxWidth())
+                    ChartArea(vm, session, viewport, onViewChanged, Modifier.weight(1f).fillMaxWidth(), sayColour = !coloursFit, sayLocked = true)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    // The chart keeps at least 55 % of the height; the controls below scroll.
-                    BottomControls(vm, session, viewport, onViewChanged, openPlan, maxHeight = controlsHeight)
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (nowFits && vm.settings.showNowCard) NowLine(session, viewport, onViewChanged)
+                        if (coloursFit) ColourStrip(session)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            UndoTile(vm, session, Modifier.weight(1f))
+                            for (p in Pane.entries) ControlButton(p.label, p.icon, Modifier.weight(1f)) { sheet = p }
+                        }
+                    }
                 }
+                sheet?.let { p -> PaneSheet(vm, session, viewport, onViewChanged, p) { sheet = null } }
             }
         }
     }
 }
 
-/** The side panel folded away: a slim strip with the few buttons needed while stitching. */
+/** On a phone: one pane over the chart, which closes by itself when something on the chart was picked. */
 @Composable
-private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
-    Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        ControlButton("Panel", if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft, Modifier.fillMaxWidth()) { session.panelOpen = true }
-        ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.fillMaxWidth()) { vm.stitching.undo() }
-        ControlButton("Full", Icons.Filled.Fullscreen, Modifier.fillMaxWidth()) { session.fullScreen = true }
-        AreaButton(vm, session, Modifier.fillMaxWidth())
-        LockButton(session, Modifier.fillMaxWidth(), short = true)
+@OptIn(ExperimentalMaterial3Api::class)
+private fun PaneSheet(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, pane: Pane, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pane.label, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
+            TopBarButton("Close", Icons.Filled.Close, onDismiss)
+        }
+        PaneContent(vm, session, viewport, onViewChanged, pane, Modifier.padding(horizontal = 16.dp), onDismiss)
     }
 }
 
 @Composable
-private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier) {
+private fun PaneContent(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, pane: Pane, modifier: Modifier, onDone: () -> Unit) {
+    when (pane) {
+        Pane.COLOURS -> ColourPane(vm, session, modifier, onDone)
+        Pane.PLAN -> PlanPane(vm, session, viewport, onViewChanged, modifier, onDone)
+        Pane.TOOLS -> ToolsPane(vm, session, viewport, onViewChanged, modifier, onDone)
+    }
+}
+
+/** On a wide screen: the panes as tabs, what to stitch now above them, and the buttons used most below. */
+@Composable
+private fun SidePanel(
+    vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit,
+    tab: Pane, onTab: (Pane) -> Unit, modifier: Modifier,
+) {
+    Column(modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The plan tab starts with the same line, so it isn't said twice.
+        if (vm.settings.showNowCard && tab != Pane.PLAN) NowLine(session, viewport, onViewChanged, Modifier.padding(top = 8.dp)) else Spacer(Modifier.height(2.dp))
+        PageTabs(Pane.entries.map { it.label }, tab.ordinal, { onTab(Pane.entries[it]) })
+        PaneContent(vm, session, viewport, onViewChanged, tab, Modifier.weight(1f)) {}
+        Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            UndoTile(vm, session, Modifier.weight(1f))
+            ControlButton("Lock", if (session.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, Modifier.weight(1f), on = session.locked) { session.locked = !session.locked }
+            ControlButton("Hide", if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight, Modifier.weight(1f)) { session.panelOpen = false }
+        }
+    }
+}
+
+/** The side panel folded away: a slim strip; each pane is still one tap away. */
+@Composable
+private fun FoldedPanel(vm: AppViewModel, session: ChartSession, modifier: Modifier, onTab: (Pane) -> Unit) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        UndoTile(vm, session, Modifier.fillMaxWidth())
+        for (p in Pane.entries) ControlButton(p.label, p.icon, Modifier.fillMaxWidth()) { onTab(p); session.panelOpen = true }
+        ControlButton("Lock", if (session.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, Modifier.fillMaxWidth(), on = session.locked) { session.locked = !session.locked }
+    }
+}
+
+/** Everything that isn't needed for every stitch: the view, the timer, notes, stitch types, and what makes the chart easier to see. */
+@Composable
+private fun ToolsPane(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier, onDone: () -> Unit) {
+    val notes = session.project.chartNotes
+    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TimerRow(vm, session)
+        val row = Arrangement.spacedBy(8.dp)
+        Row(horizontalArrangement = row) {
+            ControlButton("See it all", Icons.Filled.FitScreen, Modifier.weight(1f)) { viewport.fit(); onViewChanged(); onDone() }
+            ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { onDone(); session.fullScreen = true }
+        }
+        Row(horizontalArrangement = row) {
+            ControlButton("Mark an area", Icons.Filled.CropFree, Modifier.weight(1f), on = session.planSettings.hasArea) { vm.stitching.startAreaSelection(); onDone() }
+            ControlButton(if (session.locked) "Locked" else "Lock chart", if (session.locked) Icons.Filled.Lock else Icons.Filled.LockOpen, Modifier.weight(1f), on = session.locked) { session.locked = !session.locked }
+        }
+        if (session.planSettings.hasArea) LabelButton("Back to the whole pattern", null, vm.stitching::clearArea, outlined = true, modifier = Modifier.fillMaxWidth())
+        Fold("Easier to see", Icons.Filled.Visibility) {
+            ChartSeeingControls(vm.settings)
+            LabelButton("Size of the words", Icons.Filled.FormatSize, { vm.nav.openSettings(SettingsSection.SEEING) }, outlined = true, modifier = Modifier.fillMaxWidth())
+        }
+        Fold("Notes", Icons.Filled.EditNote, value = if (notes.isEmpty()) "None" else "${notes.size}") {
+            NotesList(vm, session, viewport, onViewChanged, Modifier, onDone)
+        }
+        if (StitchFilter.presentIn(session.project.pattern).size > 1) {
+            Fold("Stitches shown", Icons.Filled.Tune, value = typesLabel(session)) { StitchTypes(session) }
+        }
+    }
+}
+
+@Composable
+private fun ChartArea(
+    vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier,
+    /** Say on the chart which colour is shown alone, when no colour list is on screen to show it. */
+    sayColour: Boolean,
+    /** Say that the chart is locked, when no Lock button is on screen to show it. */
+    sayLocked: Boolean = false,
+) {
     // A short buzz when a mark takes, as with a real click; a longer one for a long press.
     val haptics = LocalHapticFeedback.current
     val buzz: (Boolean) -> Unit = { long ->
@@ -219,7 +319,6 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
         ChartCanvas(
             session, viewport, onTap = { x, y, r -> if (vm.stitching.tap(x, y, r)) buzz(false) }, onViewChanged = onViewChanged, onRotate = vm.stitching::setRotation, modifier = Modifier.fillMaxSize(),
             swipe = true, onSwipe = { cells -> if (vm.stitching.swipeCells(cells)) buzz(false) },
-            paperLook = vm.settings.paperLook,
             types = session.visibleTypes,
             showRecent = vm.settings.showRecent,
             showTens = vm.settings.showTens,
@@ -228,50 +327,54 @@ private fun ChartArea(vm: AppViewModel, session: ChartSession, viewport: ChartVi
             lineColor = vm.settings.lineColor,
             onLongPress = { x, y -> if (vm.stitching.longPress(x, y)) buzz(true) },
         )
-        if (session.rotation != 0f && !session.usingTool) {
+        if (vm.settings.zoomButtons) Column(Modifier.align(Alignment.CenterEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZoomButton("+", "Zoom in") { viewport.zoomBy(1.4f); onViewChanged() }
+            ZoomButton("−", "Zoom out") { viewport.zoomBy(1 / 1.4f); onViewChanged() }
+        }
+        if (session.usingTool) ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(12.dp))
+        CheerView(session, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
+        // Short notes sit along the bottom edge, so the chart stays in view.
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (session.usingTool) return@Column
             // Turned with two fingers: one tap puts it straight again.
-            LabelButton(
-                "Turned ${session.rotation.roundToInt()}° · Straighten", null, { vm.stitching.setRotation(0f) }, outlined = false,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 12.dp),
-            )
-        }
-        if (session.usingTool) {
-            ToolBanner(vm, session, Modifier.align(Alignment.TopCenter).padding(16.dp))
-        } else if (session.showWelcome) {
-            WelcomeBack(session, Modifier.align(Alignment.TopCenter).padding(16.dp))
-        }
-        if (hidesSome(session) && session.highlight < 0) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                shadowElevation = 4.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Tune, contentDescription = null)
-                    Spacer(Modifier.width(10.dp))
-                    Text(typesLabel(session), style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.width(12.dp))
-                    LabelButton("All", null, { session.visibleTypes = StitchFilter.EVERY }, outlined = true)
-                }
+            if (session.rotation != 0f) ChartNoteBar("Turned ${session.rotation.roundToInt()}°", "Straighten") { vm.stitching.setRotation(0f) }
+            if (sayLocked && session.locked) ChartNoteBar("Chart is locked", "Unlock") { session.locked = false }
+            if (hidesSome(session)) ChartNoteBar(typesLabel(session) + " only", "Show all") { session.visibleTypes = StitchFilter.EVERY }
+            val c = session.highlight
+            val palette = session.project.pattern.palette
+            if (c >= 0 && sayColour) {
+                @Suppress("UNUSED_VARIABLE") val v = session.version
+                ChartNoteBar("${palette[c].thread.label} only · ${session.tracker.colorProgress(c).remaining} left", "Show all") { session.highlight = -1 }
+            } else if (c < 0 && session.showWelcome) {
+                val last = palette.getOrNull(session.project.lastColor)
+                if (last != null) ChartNoteBar("Welcome back. Last time: ${last.thread.label}", "OK") { session.showWelcome = false }
             }
         }
-        CheerView(session, Modifier.align(Alignment.TopCenter).padding(top = 48.dp))
-        if (session.highlight >= 0) {
-            val entry = session.project.pattern.palette[session.highlight]
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
-                shadowElevation = 4.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    @Suppress("UNUSED_VARIABLE") val v = session.version
-                    val left = session.tracker.colorProgress(session.highlight).remaining
-                    Text("${entry.thread.label} only · $left left", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f, fill = false))
-                    Spacer(Modifier.width(12.dp))
-                    LabelButton("Show all", null, { session.highlight = -1 }, outlined = true)
-                }
+    }
+}
+
+@Composable
+private fun ZoomButton(text: String, says: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 4.dp, modifier = Modifier.size(64.dp).semantics { contentDescription = says },
+    ) { Box(contentAlignment = Alignment.Center) { Text(text, style = MaterialTheme.typography.headlineMedium) } }
+}
+
+/** A short dark note at the bottom of the chart, with the one thing to do about it. */
+@Composable
+private fun ChartNoteBar(text: String, action: String, onClick: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp, modifier = Modifier.widthIn(max = 560.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+            TextButton(onClick, modifier = Modifier.heightIn(min = 56.dp)) {
+                Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.inversePrimary)
             }
         }
     }
@@ -288,15 +391,13 @@ private fun CheerView(session: ChartSession, modifier: Modifier) {
                     Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(96.dp))
                     Text("Well done!", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
                     Text("${cheer.text} is finished.", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    Button(onClick = { session.cheer = null }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
-                        Text("Thank you", style = MaterialTheme.typography.titleMedium)
-                    }
+                    LabelButton("Thank you", null, { session.cheer = null }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
     } else {
         LaunchedEffect(cheer) {
-            kotlinx.coroutines.delay(2500)
+            delay(2500)
             if (session.cheer == cheer) session.cheer = null
         }
         Surface(
@@ -312,115 +413,6 @@ private fun CheerView(session: ChartSession, modifier: Modifier) {
                 Text(cheer.text, style = MaterialTheme.typography.titleMedium)
             }
         }
-    }
-}
-
-/** "Welcome back" card that reminds people which colour they were on. */
-@Composable
-private fun WelcomeBack(session: ChartSession, modifier: Modifier) {
-    val pattern = session.project.pattern
-    val color = session.project.lastColor.takeIf { it in pattern.palette.indices } ?: return
-    val entry = pattern.palette[color]
-    Card(modifier.widthIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Welcome back!", style = MaterialTheme.typography.titleLarge)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Swatch(entry.thread.rgb, entry.symbol, 44, entry.symbolMask)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "Last colour: ${entry.thread.label} ${entry.thread.name}. Last stitches: orange border.",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-            LabelButton("OK", null, { session.showWelcome = false })
-        }
-    }
-}
-
-@Composable
-private fun SidePanel(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, modifier: Modifier) {
-    Column(
-        modifier.background(MaterialTheme.colorScheme.surface).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val hideIcon = if (vm.settings.panelLeft) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight
-            ControlButton("Hide panel", hideIcon, Modifier.weight(1f)) { session.panelOpen = false }
-            ControlButton("Full screen", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
-        }
-        ProgressSummary(vm, session)
-        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) PlanCard(vm, session, viewport, onViewChanged, openPlan)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
-            // doesn't fit four across on a phone and the word broke into letters.
-            @Suppress("UNUSED_VARIABLE") val v = session.version
-            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.stitching.undo() }
-            AreaButton(vm, session, Modifier.weight(1f))
-            LockButton(session, Modifier.weight(1f), short = true)
-        }
-        FoldOutTabs(vm, session, viewport, onViewChanged)
-    }
-}
-
-/**
- * Fold-out tabs: "Work by" and "Colour" are one button each. Tapping one unfolds its choices
- * underneath; picking a choice folds it away again, so the panel stays short.
- */
-@Composable
-private fun FoldOutTabs(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, listHeight: Dp = 420.dp) {
-    @Suppress("UNUSED_VARIABLE") val v = session.version
-    var open by remember { mutableStateOf<String?>(null) }
-    val pattern = session.project.pattern
-    val colourText = if (session.highlight >= 0) pattern.palette[session.highlight].thread.label else "All"
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FoldTab("Work by", session.planSettings.strategy.short, session.planSettings.strategy.icon, open == "work", Modifier.weight(1f)) {
-                open = if (open == "work") null else "work"
-            }
-            FoldTab("Colour", colourText, Icons.Filled.Palette, open == "colour" || session.highlight >= 0, Modifier.weight(1f)) {
-                open = if (open == "colour") null else "colour"
-            }
-        }
-        val pattern2 = session.project.pattern
-        val notes = session.project.chartNotes
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (pattern2.partials.isNotEmpty() || pattern2.backstitches.isNotEmpty() || pattern2.knots.isNotEmpty()) {
-                FoldTab("Stitches", typesLabel(session), Icons.Filled.Tune, open == "type" || hidesSome(session), Modifier.weight(1f)) {
-                    open = if (open == "type") null else "type"
-                }
-            }
-            FoldTab("Notes", if (notes.isEmpty()) "None" else "${notes.size}", Icons.Filled.EditNote, open == "notes", Modifier.weight(1f)) {
-                open = if (open == "notes") null else "notes"
-            }
-        }
-        AnimatedVisibility(open == "notes") {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                NotesList(vm, session, viewport, onViewChanged, Modifier.padding(12.dp)) { open = null }
-            }
-        }
-        AnimatedVisibility(open == "type") {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                StitchTypes(session, Modifier.padding(12.dp)) { open = null }
-            }
-        }
-        AnimatedVisibility(open == "work") {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Box(Modifier.padding(12.dp)) { WorkBy(vm, session, showTitle = false, onChosen = { open = null }) }
-            }
-        }
-        AnimatedVisibility(open == "colour") {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (session.highlight >= 0) {
-                        LabelButton("Show all colours", null, { session.highlight = -1; open = null }, outlined = true)
-                    }
-                    ColourListHeader(session)
-                    ColourList(session, Modifier.heightIn(max = listHeight)) { open = null }
-                    LabelButton("Thread list", Icons.Filled.Inventory2, { open = null; vm.nav.openLibrary(session.project.id) }, outlined = true)
-                }
-            }
-        }
-        if (open == null && session.highlight >= 0) CurrentColour(session)
     }
 }
 
@@ -440,154 +432,35 @@ private fun typesLabel(session: ChartSession): String {
  */
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun StitchTypes(session: ChartSession, modifier: Modifier, onDone: () -> Unit) {
+private fun StitchTypes(session: ChartSession) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     val p = session.project.pattern
     val t = session.tracker
     fun left(f: StitchFilter): Int = t.left(f)
     val present = StitchFilter.presentIn(p)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (f in present) {
                 val on = f in session.visibleTypes
-                FilterChip(
-                    selected = on,
-                    onClick = {
-                        val next = if (on) session.visibleTypes - f else session.visibleTypes + f
-                        // At least one type stays on the chart.
-                        if (present.any { it in next }) session.visibleTypes = next
-                    },
-                    leadingIcon = {
-                        Icon(
-                            if (on) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                            contentDescription = if (on) "Shown" else "Hidden",
-                        )
-                    },
-                    label = { Text("${f.label} · ${left(f)}", style = MaterialTheme.typography.titleSmall) },
-                    modifier = Modifier.heightIn(min = 60.dp),
-                )
+                PickChip("${f.label} (${left(f)} left)", on, {
+                    val next = if (on) session.visibleTypes - f else session.visibleTypes + f
+                    // At least one type stays on the chart.
+                    if (present.any { it in next }) session.visibleTypes = next
+                }, icon = Icons.Filled.VisibilityOff)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hidesSome(session)) LabelButton("Show all", null, { session.visibleTypes = StitchFilter.EVERY; onDone() }, outlined = true, modifier = Modifier.weight(1f))
-            LabelButton("Done", Icons.Filled.Check, onDone, outlined = false, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-/** One fold-out tab button: what it is, the current choice in big letters, and an arrow. */
-@Composable
-private fun FoldTab(title: String, value: String, icon: ImageVector, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val open = active
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 72.dp),
-        shape = MaterialTheme.shapes.medium,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        colors = if (open) ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        else ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+        if (hidesSome(session)) LabelButton("Show all", null, { session.visibleTypes = StitchFilter.EVERY }, outlined = true)
     }
 }
 
 @Composable
-private fun BottomControls(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, openPlan: () -> Unit, maxHeight: Dp) {
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ProgressSummary(vm, session, compact = true)
-        if (vm.settings.showNowCard || session.pickingStart || session.selectingArea) CompactPlan(session, openPlan)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Same shape as its neighbours (icon over word): a wide Undo with its word beside the icon
-            // doesn't fit four across on a phone and the word broke into letters.
-            @Suppress("UNUSED_VARIABLE") val v = session.version
-            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), highlighted = true, enabled = session.tracker.canUndo) { vm.stitching.undo() }
-            AreaButton(vm, session, Modifier.weight(1f))
-            LockButton(session, Modifier.weight(1f), short = true)
-            ControlButton("Full", Icons.Filled.Fullscreen, Modifier.weight(1f)) { session.fullScreen = true }
-        }
-        FoldOutTabs(vm, session, viewport, onViewChanged, listHeight = 300.dp)
-    }
+private fun UndoTile(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
+    @Suppress("UNUSED_VARIABLE") val v = session.version
+    ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, modifier, enabled = session.tracker.canUndo) { vm.stitching.undo() }
 }
 
 @Composable
 private fun UndoButton(vm: AppViewModel, session: ChartSession, modifier: Modifier) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
-    Button(
-        onClick = vm.stitching::undo,
-        enabled = session.tracker.canUndo,
-        modifier = modifier.heightIn(min = 72.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary),
-    ) {
-        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.width(10.dp))
-        Text("Undo", style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
-private fun LockButton(session: ChartSession, modifier: Modifier, short: Boolean = false) {
-    val locked = session.locked
-    ControlButton(
-        text = when {
-            short -> if (locked) "Locked" else "Lock"
-            locked -> "Chart locked"
-            else -> "Lock chart"
-        },
-        icon = if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-        modifier = modifier.semantics {
-            contentDescription = if (locked) "Chart is locked. Tap to let it move again." else "Lock the chart so it can't move"
-        },
-        highlighted = locked,
-    ) { session.locked = !locked }
-}
-
-/** A tall button with the icon above its word, for rows of controls. */
-@Composable
-internal fun ControlButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, highlighted: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 72.dp),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-        colors = if (highlighted) ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondary, contentColor = MaterialTheme.colorScheme.onSecondary,
-        ) else ButtonDefaults.filledTonalButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = if (highlighted) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shape = MaterialTheme.shapes.medium,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
-        }
-    }
-}
-
-/** On narrow screens: one line with the current plan step; tap for the whole plan. */
-@Composable
-private fun CompactPlan(session: ChartSession, openPlan: () -> Unit) {
-    val step = session.plan.firstOrNull()
-    FilledTonalButton(onClick = openPlan, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Text(
-            when {
-                session.pickingStart -> "Tap the square to start from"
-                session.selectingArea -> if (session.areaCorner < 0) "Tap one corner of the area" else "Now tap the opposite corner"
-                step == null -> "Stitching plan · ${session.planSettings.strategy.short}"
-                else -> "${session.planSettings.strategy.short} · Now: ${step.title} (${step.remaining} left)"
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    LabelButton("Undo", Icons.AutoMirrored.Filled.Undo, vm.stitching::undo, modifier, enabled = session.tracker.canUndo)
 }
