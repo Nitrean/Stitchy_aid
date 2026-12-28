@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
@@ -351,6 +352,10 @@ private fun CropControls(vm: AppViewModel, session: ScanSession, actions: ScanAc
             Hint("Glare? Add another photo from a different angle.")
             LabelButton("Take another photo", Icons.Filled.PhotoCamera, actions.takePhoto, Modifier.fillMaxWidth(), outlined = true)
             LabelButton("Add a picture", Icons.Filled.PhotoLibrary, actions.pickPictures, Modifier.fillMaxWidth(), outlined = true)
+            if (session.shots.size == 1) {
+                Hint("Not a chart, but a photo or drawing?")
+                LabelButton("Turn it into a pattern", Icons.Filled.AddPhotoAlternate, { vm.pictures.openInsteadOfScan(session.shots.first().image) }, Modifier.fillMaxWidth(), outlined = true)
+            }
         }
     }
 }

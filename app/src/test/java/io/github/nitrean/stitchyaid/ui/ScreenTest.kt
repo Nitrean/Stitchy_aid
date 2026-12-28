@@ -2,7 +2,10 @@ package io.github.nitrean.stitchyaid.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
@@ -12,10 +15,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.graphics.withTranslation
 import androidx.test.core.app.ApplicationProvider
 import io.github.nitrean.stitchyaid.StitchyApp
 import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
+import io.github.nitrean.stitchyaid.core.image.ColourEdit
+import io.github.nitrean.stitchyaid.core.image.EditKind
+import io.github.nitrean.stitchyaid.core.image.NormRect
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
 import io.github.nitrean.stitchyaid.core.model.DayProgress
 import io.github.nitrean.stitchyaid.core.model.Project
@@ -26,11 +33,15 @@ import io.github.nitrean.stitchyaid.data.TextSize
 import io.github.nitrean.stitchyaid.data.ThemeChoice
 import io.github.nitrean.stitchyaid.ui.app.SettingsSection
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
+import io.github.nitrean.stitchyaid.ui.app.Screen
+import io.github.nitrean.stitchyaid.ui.picture.PictureStep
 import io.github.nitrean.stitchyaid.ui.scan.ScanStep
+import io.github.nitrean.stitchyaid.data.ImageLoader
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -322,5 +333,135 @@ abstract class ScreenTest(private val sizeName: String) {
         shoot("scan-big")
         tap("Full screen")
         shoot("scan-full-screen")
+    }
+
+    /** A flower on a meadow: soft shading, a clear subject and a sky. */
+    private fun photo(): ByteArray {
+        val bmp = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).apply {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            fun ball(x: Float, y: Float, r: Float, light: Int, dark: Int) {
+                paint.shader = RadialGradient(x - r / 3, y - r / 3, r * 1.4f, light, dark, Shader.TileMode.CLAMP)
+                drawCircle(x, y, r, paint)
+            }
+            paint.shader = LinearGradient(0f, 0f, 0f, 900f, intArrayOf(0xFF7FB4DC.toInt(), 0xFFDDEBF0.toInt(), 0xFF8DB760.toInt(), 0xFF3C6B2C.toInt()), floatArrayOf(0f, 0.55f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            drawRect(0f, 0f, 1200f, 900f, paint)
+            paint.shader = null; paint.color = 0xFF2F6B2F.toInt()
+            drawRect(585f, 500f, 615f, 900f, paint)
+            for (i in 0 until 8) {
+                val a = Math.PI * i / 4
+                ball(600f + (190 * Math.cos(a)).toFloat(), 400f + (190 * Math.sin(a)).toFloat(), 115f, 0xFFF08A9A.toInt(), 0xFF8E1230.toInt())
+            }
+            ball(600f, 400f, 105f, 0xFFFFE27A.toInt(), 0xFFB06A10.toInt())
+        }
+        return ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    /** Waits for the pattern to be worked out again after the last change. */
+    private fun waitForPattern() {
+        compose.waitUntil(60_000) {
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idleFor(50, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val busy = vm.pictures.session!!.let { it.working || it.pattern == null }
+            if (busy) Thread.sleep(20)
+            !busy
+        }
+        compose.waitForIdle()
+    }
+
+    private fun openPhoto() {
+        compose.runOnUiThread { vm.pictures.open() }
+        compose.waitForIdle()
+        val image = ImageLoader.decodePicture(photo())!!
+        compose.runOnUiThread { vm.pictures.session!!.start(image, "Pink flower") }
+        waitForPattern()
+    }
+
+    @Test
+    fun photoToPattern() {
+        compose.runOnUiThread { vm.pictures.open() }
+        shows("Choose a picture")
+        shoot("photo-start")
+        openPhoto()
+        val session = vm.pictures.session!!
+        for (step in PictureStep.entries) {
+            tap(step.label)
+            shows("Make the pattern")
+            shoot("photo-${step.name.lowercase()}")
+        }
+        // Another colour for the petals, with their shades.
+        val petal = session.pattern!!.colorAt(50, 14)
+        compose.runOnUiThread { session.go(PictureStep.COLOURS); session.pickAt(50.5f / 100, 14.5f / 75) }
+        assertEquals(petal, session.changing)
+        shoot("photo-change-thread")
+        tap("Use another thread")
+        shoot("photo-choose-thread")
+        val before = session.pattern!!.palette.size
+        compose.runOnUiThread { session.changing = -1; session.edit(ColourEdit(EditKind.SWAP, session.pattern!!.palette[petal].thread.code, "798", shades = true)) }
+        waitForPattern()
+        assertEquals(before, session.pattern!!.palette.size)
+        assertEquals("798", session.pattern!!.run { palette[colorAt(50, 14)].thread.code })
+        shoot("photo-recoloured")
+        tap("Undo")
+        waitForPattern()
+        assertTrue(session.pattern!!.palette.none { it.thread.code == "798" })
+        assertFalse(session.canUndo)
+        val made = session.pattern!!
+        tap("Make the pattern")
+        compose.waitUntil(20_000) {
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+            vm.nav.current is Screen.Project
+        }
+        val saved = vm.store.all.first { it.id == (vm.nav.current as Screen.Project).projectId }
+        assertEquals("Pink flower", saved.pattern.title)
+        assertEquals(made.totalStitches, saved.pattern.totalStitches)
+        shoot("photo-made")
+    }
+
+    @Test
+    fun photoSpecialStitches() {
+        openPhoto()
+        val session = vm.pictures.session!!
+        compose.runOnUiThread {
+            session.go(PictureStep.STITCHES)
+            session.update { it.copy(crop = NormRect(0.2f, 0f, 0.8f, 1f), widthStitches = 60, outline = true, roundEdges = true, halfBackground = true, subject = NormRect(0.02f, 0.05f, 0.98f, 0.85f)) }
+        }
+        waitForPattern()
+        assertTrue(session.pattern!!.run { partials.isNotEmpty() && backstitches.isNotEmpty() })
+        shoot("photo-special")
+        compose.runOnUiThread { session.placeSubject(true) }
+        waitForPattern()
+        shoot("photo-subject")
+        compose.runOnUiThread { vm.pictures.create() }
+        compose.waitUntil(20_000) { org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle(); vm.nav.current is Screen.Project }
+        shoot("photo-special-made")
+    }
+
+    @Test
+    fun photoFoldsAndBigWords() {
+        openPhoto()
+        val session = vm.pictures.session!!
+        tap("Picture")
+        tap("Fix the light for me")
+        waitForPattern()
+        for (fold in listOf("Levels", "Background", "Look")) {
+            compose.onAllNodesWithText(fold).onFirst().performScrollTo()
+            tap(fold)
+            shoot("photo-fold-${fold.lowercase()}")
+            tap(fold)
+        }
+        seeEverythingBig()
+        for (step in PictureStep.entries) {
+            compose.runOnUiThread { session.go(step) }
+            shows("Make the pattern")
+            shoot("photo-big-${step.name.lowercase()}")
+        }
+        compose.runOnUiThread { session.go(PictureStep.COLOURS); session.changing = 0 }
+        shoot("photo-big-change")
+        // Leaving asks first, because the changes would be gone.
+        compose.runOnUiThread { session.changing = -1 }
+        tap("Back")
+        shows("Leave without making the pattern?")
+        tap("Leave")
+        assertEquals(null, vm.pictures.session)
     }
 }

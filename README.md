@@ -5,6 +5,16 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 2.1
+
+Turn a photo, drawing or painting into a pattern: Add → Turn a photo into a pattern.
+
+- **Crop.** Drag the round handles, or pick square, upright, wide or oval; turn or mirror the picture.
+- **Picture.** One button fixes the light. Brightness, contrast and colour strength are sliders; under them are blur, taking away speckles, levels (all colours, or red, green and blue apart), warmer or cooler colours, looks such as painting or cartoon, and removing or fading the background.
+- **Colours.** Choose the most colours to use, up to 60, all real DMC threads. Tap a colour to swap it for another thread, with its lighter and darker shades moving along; leave it out; or leave it unstitched. It can use only the threads in your sewing box.
+- **Stitches.** Size in stitches and centimetres, stray stitches tidied away, and if you like: smoother edges with part stitches, backstitch outlines, French knots for small dots and a light half-stitch background.
+- The pattern is shown as you change things, and Undo takes any change back.
+
 ## Version 2.0
 
 A new layout for every screen, on phones, open foldables and tablets.

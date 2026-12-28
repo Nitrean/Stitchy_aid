@@ -183,13 +183,13 @@ fun ProjectScreen(vm: AppViewModel, projectId: String) {
             }
         }
     }
-    if (preview) PatternPreview(p.pattern, p.id to p.updatedAt, p.doneCells) { preview = false }
+    if (preview) PatternPreview(p.pattern, p.id to p.updatedAt, p.doneCells, p.donePartials) { preview = false }
 }
 
 @Composable
 private fun Picture(p: Project, height: Dp, onPreview: () -> Unit) {
     Box(Modifier.fillMaxWidth().clickable(onClickLabel = "Show the pattern full screen", onClick = onPreview)) {
-        PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = height)
+        PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, doneParts = p.donePartials, height = height)
     }
 }
 

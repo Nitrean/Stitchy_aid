@@ -17,6 +17,7 @@ import io.github.nitrean.stitchyaid.ui.app.Screen
 import io.github.nitrean.stitchyaid.ui.chart.StitchingController
 import io.github.nitrean.stitchyaid.ui.edit.EditController
 import io.github.nitrean.stitchyaid.ui.library.ThreadsController
+import io.github.nitrean.stitchyaid.ui.picture.PictureController
 import io.github.nitrean.stitchyaid.ui.project.ProjectActions
 import kotlinx.coroutines.launch
 
@@ -39,6 +40,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val editing = EditController(services)
     val backups = Backups(services, stitching)
     val importing = ImportController(services, backups)
+    val pictures = PictureController(services, importing)
     val projectActions = ProjectActions(services, stitching)
     val threads = ThreadsController(services)
 
@@ -49,6 +51,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 is Screen.Chart -> stitching.close()
                 is Screen.Edit -> editing.close()
                 Screen.Scan -> importing.closeScan()
+                Screen.Picture -> pictures.close()
                 else -> Unit
             }
         }
@@ -75,6 +78,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         stitching.saveNow()
         importing.closeScan()
+        pictures.close()
         super.onCleared()
     }
 }

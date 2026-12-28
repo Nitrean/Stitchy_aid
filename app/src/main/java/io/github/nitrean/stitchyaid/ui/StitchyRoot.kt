@@ -19,6 +19,7 @@ import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
 import io.github.nitrean.stitchyaid.ui.edit.EditScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
+import io.github.nitrean.stitchyaid.ui.picture.PictureScreen
 import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
 import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
 import io.github.nitrean.stitchyaid.ui.settings.SeeingWelcome
@@ -44,6 +45,10 @@ fun StitchyRoot(vm: AppViewModel) {
             Screen.Scan -> {
                 val session = vm.importing.scan
                 if (session != null) ScanScreen(vm, session) else HomeScreen(vm)
+            }
+            Screen.Picture -> {
+                val session = vm.pictures.session
+                if (session != null) PictureScreen(vm, session) else HomeScreen(vm)
             }
             is Screen.Edit -> {
                 val session = vm.editing.session

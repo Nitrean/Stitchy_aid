@@ -24,7 +24,7 @@ android {
         targetSdk = 35
         // CI passes a growing build number so each release counts as an update.
         versionCode = System.getenv("STITCHY_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "2.0"
+        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "2.1"
     }
 
     // One shared key, kept in the repo, so every build (local or CI) is signed the
