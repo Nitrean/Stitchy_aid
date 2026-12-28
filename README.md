@@ -5,6 +5,17 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 2.0
+
+A new layout for every screen, on phones, open foldables and tablets.
+
+- **Four places, always in view.** Patterns, Add, Threads and Settings are along the bottom on a phone and down the side on an open foldable or tablet.
+- **Easier to see.** The first time you open Needlework it asks what you can read easily, and Settings → Easier to see has it all: four sizes of words, bold words, high contrast (black and white, or yellow on black in the dark), bigger symbols, darker lines between squares, how big a square gets when you tap to zoom, and + and − buttons to zoom with one finger.
+- **A bigger chart in the Stitcher.** Under the chart on a phone there are only thin rows: what to stitch now, every colour to swipe along (tap one to show it alone), and Undo, Colours, Plan and Tools. On a wide screen the same three open beside the chart, and the panel can still be hidden or moved to the left.
+- **Patterns in order.** The one you stitched last is on top with Continue stitching, then the others you're stitching, those not started yet, and the finished ones.
+- **A pattern's page in four tabs.** Progress, Colours, Diary (calendar, photos and notes) and Details. Continue stitching never scrolls away.
+- **Threads** has All, To buy and My box. **Fix or recolour** keeps its tools in one row above Colours, Rows and Pattern.
+
 ## Version 1.9
 
 - **Dark chart.** In dark mode the chart is dark too: dark fabric, deep thread shades and light grid lines, easy on the eyes in the evening. ("Chart like the printed page" keeps it white.)

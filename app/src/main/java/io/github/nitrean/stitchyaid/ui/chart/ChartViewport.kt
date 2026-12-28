@@ -24,6 +24,9 @@ class ChartViewport(val columns: Int, val rows: Int, private val density: Float)
     var size by mutableStateOf(IntSize.Zero)
         private set
 
+    /** Room the row and column numbers take along the left and top, in pixels, kept clear when showing the whole chart. */
+    var rulerEdge = 0f
+
     val maxScale: Float get() = MAX_CELL_DP * density
     val minScale: Float get() = min(fitScale() * 0.6f, maxScale)
 
@@ -51,14 +54,14 @@ class ChartViewport(val columns: Int, val rows: Int, private val density: Float)
 
     private fun fitScale(): Float {
         if (size.width == 0) return 10f
-        return min(size.width.toFloat() / columns, size.height.toFloat() / rows) * 0.94f
+        return min((size.width - rulerEdge).coerceAtLeast(1f) / columns, (size.height - rulerEdge).coerceAtLeast(1f) / rows) * 0.96f
     }
 
     /** Shows the whole pattern. */
     fun fit() {
         scale = fitScale().coerceAtMost(maxScale)
-        offsetX = (size.width - columns * scale) / 2f
-        offsetY = (size.height - rows * scale) / 2f
+        offsetX = rulerEdge + (size.width - rulerEdge - columns * scale) / 2f
+        offsetY = rulerEdge + (size.height - rulerEdge - rows * scale) / 2f
     }
 
     fun centerCell(): Offset = Offset((size.width / 2f - offsetX) / scale, (size.height / 2f - offsetY) / scale)

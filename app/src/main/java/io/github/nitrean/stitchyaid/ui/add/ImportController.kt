@@ -49,7 +49,7 @@ class ImportController(private val s: AppServices, private val backups: Backups)
     fun openScanner() {
         scan?.dispose()
         scan = ScanSession(app, scope)
-        if (nav.current is Screen.Demos) nav.dropTop()
+        if (nav.current is Screen.Add) nav.dropTop()
         nav.navigate(Screen.Scan)
     }
     // ---- Import -----------------------------------------------------------

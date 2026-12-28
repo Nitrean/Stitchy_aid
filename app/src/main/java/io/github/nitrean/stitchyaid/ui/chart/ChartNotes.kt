@@ -28,14 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.ui.AppViewModel
-import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
+import kotlin.math.min
 
 /** The notes pinned to the chart: show one, delete one, or pin a new one. */
 @Composable
 internal fun NotesList(vm: AppViewModel, session: ChartSession, viewport: ChartViewport, onViewChanged: () -> Unit, modifier: Modifier, onDone: () -> Unit) {
     @Suppress("UNUSED_VARIABLE") val v = session.version
     val notes = session.project.chartNotes
+    val look = LocalChartLook.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (notes.isEmpty()) Text("Pin a reminder to a square, such as \"1 strand here\".", style = MaterialTheme.typography.bodyMedium)
         for (n in notes) {
@@ -46,7 +47,7 @@ internal fun NotesList(vm: AppViewModel, session: ChartSession, viewport: ChartV
                         Text("Column ${n.x + 1}, row ${n.y + 1}", style = MaterialTheme.typography.bodySmall)
                     }
                     TextButton(onClick = {
-                        viewport.zoomToCell(n.x + 0.5f, n.y + 0.5f, COMFORTABLE_CELL_DP)
+                        viewport.zoomToCell(n.x + 0.5f, n.y + 0.5f, look.squareDp)
                         onViewChanged()
                         onDone()
                     }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Show", color = Color.Black) }

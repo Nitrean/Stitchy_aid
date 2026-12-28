@@ -9,9 +9,59 @@ import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
 /** Light or dark screen. */
 enum class ThemeChoice(val label: String) { SYSTEM("Same as the phone"), LIGHT("Light"), DARK("Dark") }
 
+/** How big every word in the app is. This comes on top of the phone's own font size setting. */
+enum class TextSize(val label: String, val factor: Float) {
+    STANDARD("Standard", 1f),
+    LARGE("Large", 1.2f),
+    LARGER("Extra large", 1.4f),
+    LARGEST("Largest", 1.65f),
+}
+
+/** How big a square becomes when a tap or "Show me" zooms in on it, in dp. */
+enum class SquareSize(val label: String, val dp: Float) { NORMAL("Normal", 40f), BIG("Big", 58f), BIGGEST("Biggest", 80f) }
+
 /** The choices on the Settings screen. Kept on the device only. */
 class AppSettings(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private inline fun <reified T : Enum<T>> stored(key: String, usual: T): T =
+        runCatching { enumValueOf<T>(prefs.getString(key, null) ?: "") }.getOrDefault(usual)
+
+    // ---- Easier to see ----------------------------------------------------
+
+    var textSize by mutableStateOf(stored("textSize", TextSize.STANDARD))
+        private set
+    /** Every word in bold. */
+    var boldText by mutableStateOf(prefs.getBoolean("boldText", false))
+        private set
+    /** Black on white (or white on black) with strong edges round everything, on the chart too. */
+    var highContrast by mutableStateOf(prefs.getBoolean("highContrast", false))
+        private set
+    /** Chart symbols that fill their square. */
+    var bigSymbols by mutableStateOf(prefs.getBoolean("bigSymbols", false))
+        private set
+    /** Darker, thicker lines between all squares, not only every 10. */
+    var strongGrid by mutableStateOf(prefs.getBoolean("strongGrid", false))
+        private set
+    var squareSize by mutableStateOf(stored("squareSize", SquareSize.NORMAL))
+        private set
+    /** + and − buttons on the chart, for people who can't pinch easily. */
+    var zoomButtons by mutableStateOf(prefs.getBoolean("zoomButtons", false))
+        private set
+    /** The "How big should the words be?" page has been answered. */
+    var seeingAsked by mutableStateOf(prefs.getBoolean("seeingAsked", false))
+        private set
+
+    fun changeTextSize(v: TextSize) { textSize = v; prefs.edit().putString("textSize", v.name).apply() }
+    fun changeBoldText(v: Boolean) { boldText = v; prefs.edit().putBoolean("boldText", v).apply() }
+    fun changeHighContrast(v: Boolean) { highContrast = v; prefs.edit().putBoolean("highContrast", v).apply() }
+    fun changeBigSymbols(v: Boolean) { bigSymbols = v; prefs.edit().putBoolean("bigSymbols", v).apply() }
+    fun changeStrongGrid(v: Boolean) { strongGrid = v; prefs.edit().putBoolean("strongGrid", v).apply() }
+    fun changeSquareSize(v: SquareSize) { squareSize = v; prefs.edit().putString("squareSize", v.name).apply() }
+    fun changeZoomButtons(v: Boolean) { zoomButtons = v; prefs.edit().putBoolean("zoomButtons", v).apply() }
+    fun changeSeeingAsked(v: Boolean) { seeingAsked = v; prefs.edit().putBoolean("seeingAsked", v).apply() }
+
+    // ---- Look and stitching -----------------------------------------------
 
     var theme by mutableStateOf(runCatching { ThemeChoice.valueOf(prefs.getString("theme", null) ?: "") }.getOrDefault(ThemeChoice.SYSTEM))
         private set

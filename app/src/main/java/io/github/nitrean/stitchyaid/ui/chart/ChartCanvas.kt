@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -14,13 +15,16 @@ import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -58,7 +62,6 @@ import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import io.github.nitrean.stitchyaid.core.progress.StitchHits
 import io.github.nitrean.stitchyaid.core.progress.StitchKind
-import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -69,11 +72,33 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** How the chart is drawn to be easier to see (Settings, Easier to see). The same in the Stitcher and in Fix or recolour. */
+data class ChartLook(
+    /** Not-yet-stitched squares white with black symbols, like the printed chart. */
+    val paper: Boolean = false,
+    /** Symbols fill their square. */
+    val bigSymbols: Boolean = false,
+    /** Dark, thicker lines between all squares. */
+    val strongGrid: Boolean = false,
+    /** The plainest background behind each symbol, for the strongest contrast. */
+    val contrast: Boolean = false,
+    /** How big a square gets when a tap or "Show me" zooms in, in dp. */
+    val squareDp: Float = 40f,
+    /** Row and column numbers grow with the words. */
+    val text: Float = 1f,
+)
+
+val LocalChartLook = staticCompositionLocalOf { ChartLook() }
+
+/** Width of the bands with row and column numbers, before the words are made bigger. */
+private const val RULER_DP = 26f
+
 /** Pre-computed colours for drawing one pattern quickly. */
-private class ChartPalette(pattern: Pattern, paper: Boolean, val dark: Boolean = false, lineArgb: Int = 0) {
+private class ChartPalette(pattern: Pattern, private val look: ChartLook, val dark: Boolean = false, lineArgb: Int = 0) {
+    private val paper = look.paper || (look.contrast && !dark)
     /** In the dark the chart is dark too: dark fabric, deep thread shades, light grid lines. */
     private val night = dark && !paper
-    private fun todoOf(rgb: Int): Int = if (night) shade(rgb, 0.55f) else ColorMath.tint(rgb, 0.55f)
+    private fun todoOf(rgb: Int): Int = if (night) shade(rgb, if (look.contrast) 0.85f else 0.55f) else ColorMath.tint(rgb, 0.55f)
     val dim = if (night) Color(0xFF2C2C2C) else DIM
     val dimArgb = if (night) 0xFF2C2C2C.toInt() else Overview.DIM_ARGB
     /** The thick lines every 10, in the colour picked in Settings (or the usual dark grey, light in the dark). */
@@ -82,7 +107,7 @@ private class ChartPalette(pattern: Pattern, paper: Boolean, val dark: Boolean =
         night -> Color(0xFFE0E0E0)
         else -> GRID_THICK
     }
-    val gridThin = if (night) Color(0x66FFFFFF) else GRID_THIN
+    val gridThin = if (look.strongGrid) (if (night) Color(0xFFB8B8B8) else Color(0xFF4A4A4A)) else if (night) Color(0x66FFFFFF) else GRID_THIN
     val veil = if (night) Color(0xAA101410) else AREA_VEIL
     val rulerBg = if (night) Color(0xEE1E1E1E) else RULER_BG
     val rulerText = if (night) android.graphics.Color.WHITE else android.graphics.Color.BLACK
@@ -180,8 +205,6 @@ fun ChartCanvas(
     onViewChanged: () -> Unit,
     onRotate: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    /** Not-yet-stitched squares white with black symbols, like the printed chart. */
-    paperLook: Boolean = false,
     /** Chart helpers the stitcher can turn off in Settings. */
     showRecent: Boolean = true,
     showTens: Boolean = true,
@@ -198,8 +221,9 @@ fun ChartCanvas(
     onSwipe: (IntArray) -> Unit = {},
 ) {
     val pattern = session.project.pattern
+    val look = LocalChartLook.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val palette = remember(pattern, paperLook, dark, lineColor) { ChartPalette(pattern, paperLook, dark, lineColor) }
+    val palette = remember(pattern, look, dark, lineColor) { ChartPalette(pattern, look, dark, lineColor) }
     val overview = remember(pattern, palette) { Overview(pattern) }
     val maskPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val maskRect = remember { RectF() }
@@ -321,7 +345,7 @@ fun ChartCanvas(
                     }
                 }
             }
-            .pointerInput(pattern) {
+            .pointerInput(pattern, look) {
                 detectTapGestures(
                     onLongPress = { pos ->
                         val local = toLocal(pos)
@@ -332,7 +356,7 @@ fun ChartCanvas(
                     val cell = viewport.cellAt(local) ?: return@detectTapGestures
                     if (viewport.cellDp < MIN_TAP_CELL_DP) {
                         // Too small to hit the right stitch with a finger: bring it closer first.
-                        viewport.zoomToCell(cell.first + 0.5f, cell.second + 0.5f, COMFORTABLE_CELL_DP)
+                        viewport.zoomToCell(cell.first + 0.5f, cell.second + 0.5f, look.squareDp)
                         onViewChanged()
                     } else {
                         // Where in the square the finger landed decides between a full, part or backstitch.
@@ -352,6 +376,7 @@ fun ChartCanvas(
                 .requiredSize(with(density) { canvasSize.width.toDp() }, with(density) { canvasSize.height.toDp() })
                 .graphicsLayer { rotationZ = rotation }
                 .onSizeChanged { size ->
+                    viewport.rulerEdge = if (showRulers) RULER_DP * density.density * look.text else 0f
                     val v = session.view
                     viewport.resize(size, v.centerX, v.centerY, v.cellSizeDp)
                 },
@@ -390,7 +415,7 @@ fun ChartCanvas(
                 drawPartials(pattern, tracker, palette, highlight, scale, ox, oy, types)
             }
 
-            if (scale >= 6f) drawGrid(pattern, palette, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre)
+            if (scale >= 6f) drawGrid(pattern, palette, scale, ox, oy, x0, y0, x1, y1, showTens, showCentre, look.strongGrid)
             drawBackstitches(pattern, tracker, palette, highlight, scale, ox, oy, types)
             // Notes: a small yellow tab in the top-right corner of the square.
             if (scale >= 6f) for (n in session.project.chartNotes) {
@@ -405,7 +430,7 @@ fun ChartCanvas(
 
             val showSymbols = scale / density.density >= SYMBOL_CELL_DP && visible <= MAX_RECTS
             if (showSymbols) {
-                symbolPaint.textSize = scale * 0.72f
+                symbolPaint.textSize = scale * if (look.bigSymbols) 0.95f else 0.72f
                 val canvas = drawContext.canvas.nativeCanvas
                 val baseline = -(symbolPaint.ascent() + symbolPaint.descent()) / 2f
                 val turned = rotation != 0f
@@ -419,7 +444,7 @@ fun ChartCanvas(
                     val mask = palette.masks[c]
                     if (mask != null) {
                         // The designer's own symbol, as printed. It covers the inside of the square (the edge holds grid lines).
-                        val half = scale * (0.5f - 1f / 12f)
+                        val half = scale * if (look.bigSymbols) 0.5f else 0.5f - 1f / 12f
                         maskRect.set(cx - half, cy - half, cx + half, cy + half)
                         maskPaint.color = palette.symbolColor[c]
                         if (turned) {
@@ -522,7 +547,7 @@ fun ChartCanvas(
                 drawCircle(AREA, max(6f, scale * 0.25f), Offset(ox + (x + 0.5f) * scale, oy + (y + 0.5f) * scale))
             }
 
-            if (showRulers && rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, palette, scale, ox, oy, x0, y0, x1, y1, rulerPaint)
+            if (showRulers && rotation == 0f && scale / density.density >= 10f) drawRulers(pattern, palette, scale, ox, oy, x0, y0, x1, y1, rulerPaint, look.text)
         }
     }
 }
@@ -601,13 +626,13 @@ private fun DrawScope.drawPartials(
     }
 }
 
-private fun DrawScope.drawGrid(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, tens: Boolean, centre: Boolean) {
+private fun DrawScope.drawGrid(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, tens: Boolean, centre: Boolean, strong: Boolean) {
     val top = oy + y0 * scale
     val bottom = oy + (y1 + 1) * scale
     val left = ox + x0 * scale
     val right = ox + (x1 + 1) * scale
-    val thin = 1f
-    val thick = max(2.5f, density * 1.5f)
+    val thin = if (strong) max(1.5f, density * 0.9f) else 1f
+    val thick = max(2.5f, density * 1.5f) * if (strong) 1.7f else 1f
     for (x in x0..x1 + 1) {
         val px = ox + x * scale
         val major = tens && (x % 10 == 0 || x == pattern.width)
@@ -670,10 +695,10 @@ private fun DrawScope.drawBackstitches(
 }
 
 /** Row and column numbers every 10 stitches, along the top and left edges of the screen. */
-private fun DrawScope.drawRulers(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, paint: Paint) {
+private fun DrawScope.drawRulers(pattern: Pattern, palette: ChartPalette, scale: Float, ox: Float, oy: Float, x0: Int, y0: Int, x1: Int, y1: Int, paint: Paint, text: Float) {
     paint.color = palette.rulerText
-    val band = 30f * density
-    paint.textSize = 16f * density
+    val band = RULER_DP * density * text
+    paint.textSize = 16f * density * text
     drawRect(palette.rulerBg, Offset.Zero, Size(size.width, band))
     drawRect(palette.rulerBg, Offset.Zero, Size(band, size.height))
     val canvas = drawContext.canvas.nativeCanvas
@@ -699,7 +724,6 @@ private fun DrawScope.drawRulers(pattern: Pattern, palette: ChartPalette, scale:
 
 /** Cells smaller than this are hard to hit with a finger, so a tap zooms in instead of marking. */
 const val MIN_TAP_CELL_DP = 18f
-const val COMFORTABLE_CELL_DP = 40f
 private const val SYMBOL_CELL_DP = 16f
 private const val MAX_RECTS = 40_000L
 private const val RECENT_OUTLINED = 8

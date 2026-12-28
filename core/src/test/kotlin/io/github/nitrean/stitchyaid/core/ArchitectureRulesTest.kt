@@ -134,11 +134,13 @@ class ArchitectureRulesTest {
         val project = PatternImporter.newProject(p, 0L)
         assertTrue(ProjectSummary(project, 0).notStarted)
         assertFalse(ProjectSummary(project, 0).finished)
+        assertEquals(ProjectSummary.Stage.NOT_STARTED, ProjectSummary(project, 0).stage)
         val t = ProgressTracker(project)
         t.toggleBackstitch(0)
         val after = ProjectSummary(t.writeTo(project, 1L), 0)
         assertTrue(after.finished, "Home, the project page and the Stitcher all call this finished")
         assertFalse(after.notStarted)
+        assertEquals(ProjectSummary.Stage.FINISHED, after.stage)
         assertEquals(1, after.linesDone)
     }
 
@@ -149,6 +151,7 @@ class ArchitectureRulesTest {
         t.toggle(first)
         val s = ProjectSummary(project, 5, t, doneAtStart = 0)
         assertEquals(1, s.done)
+        assertEquals(ProjectSummary.Stage.STITCHING, s.stage)
         assertEquals(s.total - 1, s.left)
         assertEquals(1, s.doneToday, "no history yet: today counts from when the Stitcher was opened")
     }

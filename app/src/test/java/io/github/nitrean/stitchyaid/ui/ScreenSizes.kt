@@ -5,6 +5,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** A narrow, small phone: the least room the app has to work in. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-port-xhdpi")
+class SmallPhoneScreenTest : ScreenTest("0-small-phone")
+
 /** An ordinary phone, or a foldable phone folded shut. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

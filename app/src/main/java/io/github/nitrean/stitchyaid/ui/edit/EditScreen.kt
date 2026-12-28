@@ -5,19 +5,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,36 +28,31 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.Flip
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.TableRows
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.nitrean.stitchyaid.core.edit.PatternEditor
@@ -66,15 +62,17 @@ import io.github.nitrean.stitchyaid.core.threads.ThreadCatalog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.chart.ChartCanvas
 import io.github.nitrean.stitchyaid.ui.chart.ChartViewport
-import io.github.nitrean.stitchyaid.ui.chart.ControlButton
 import io.github.nitrean.stitchyaid.ui.chart.Swatch
+import io.github.nitrean.stitchyaid.ui.chart.icon
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
-import io.github.nitrean.stitchyaid.ui.common.Fold
+import io.github.nitrean.stitchyaid.ui.common.ControlButton
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
-import io.github.nitrean.stitchyaid.ui.edit.EditSession
-import io.github.nitrean.stitchyaid.ui.theme.Sizes
-
+import io.github.nitrean.stitchyaid.ui.common.PageTabs
+import io.github.nitrean.stitchyaid.ui.common.PickRow
+import io.github.nitrean.stitchyaid.ui.common.PictureAndPanel
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Fix or recolour: put right a pattern that was read wrongly (a colour, a symbol read twice,
@@ -83,26 +81,12 @@ import io.github.nitrean.stitchyaid.ui.theme.Sizes
  */
 @Composable
 fun EditScreen(vm: AppViewModel, session: EditSession) {
-    AppScaffold(title = "Fix or recolour", onBack = vm.nav::back, onHome = null) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= Sizes.Medium
-            val panelWidth = if (maxWidth >= Sizes.Expanded) 400.dp else 340.dp
-            val toolsHeight = minOf(420.dp, maxHeight * 0.45f)
-            if (wide) {
-                Row(Modifier.fillMaxSize()) {
-                    EditChart(vm, session, Modifier.weight(1f).fillMaxHeight())
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Tools(vm, session, Modifier.width(panelWidth).fillMaxHeight())
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    EditChart(vm, session, Modifier.weight(1f).fillMaxWidth())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    // As in the Stitcher: the chart keeps at least 55 % of the height; the tools below scroll.
-                    Tools(vm, session, Modifier.fillMaxWidth().heightIn(max = toolsHeight))
-                }
-            }
-        }
+    AppScaffold(title = "Fix or recolour", onBack = vm.nav::back, subtitle = session.project.pattern.title) {
+        PictureAndPanel(
+            picture = { EditChart(vm, session, it) },
+            panel = { Tools(vm, session, it) },
+            panelLeft = vm.settings.panelLeft,
+        )
     }
     session.confirm?.let { (tool, n) ->
         val what = when (tool) {
@@ -144,7 +128,7 @@ private fun EditChart(vm: AppViewModel, session: EditSession, modifier: Modifier
                 color = MaterialTheme.colorScheme.inverseSurface,
                 contentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
             ) {
                 Text(hint(session), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
@@ -155,7 +139,7 @@ private fun EditChart(vm: AppViewModel, session: EditSession, modifier: Modifier
 private fun hint(session: EditSession): String {
     val pal = session.project.pattern.palette
     return when (session.tool) {
-        EditTool.MOVE -> "Two fingers move and zoom. Pick a tool to change squares."
+        EditTool.MOVE -> "Pick a tool to change squares"
         EditTool.PAINT -> "Tap or swipe to paint with ${pal.getOrNull(session.colour)?.thread?.label ?: "a colour"}"
         EditTool.ERASE -> "Tap or swipe to clear squares"
         EditTool.PICK -> "Tap a square to paint with its colour"
@@ -167,92 +151,88 @@ private fun hint(session: EditSession): String {
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 private fun Tools(vm: AppViewModel, session: EditSession, modifier: Modifier) {
     val p = session.project.pattern
     var changing by remember { mutableIntStateOf(-1) }
     var adding by remember { mutableStateOf(false) }
-    Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm.editing::undo, enabled = session.canUndo, modifier = Modifier.weight(1.3f).heightIn(min = 64.dp)) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Undo", style = MaterialTheme.typography.titleMedium)
-            }
-            ControlButton("Move", Icons.Filled.OpenWith, Modifier.weight(1f), highlighted = session.tool == EditTool.MOVE) { session.tool = EditTool.MOVE }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ControlButton("Paint", Icons.Filled.Brush, Modifier.weight(1f), highlighted = session.tool == EditTool.PAINT) { session.tool = EditTool.PAINT }
-            ControlButton("Pick", Icons.Filled.Colorize, Modifier.weight(1f), highlighted = session.tool == EditTool.PICK) { session.tool = EditTool.PICK }
-            ControlButton("Clear", Icons.Outlined.CleaningServices, Modifier.weight(1f), highlighted = session.tool == EditTool.ERASE) { session.tool = EditTool.ERASE }
-        }
-        Fold("Colours", Icons.Filled.Palette, value = "${p.palette.size} · tap one to paint, Change to recolour", startOpen = true) {
-            val counts = remember(p) { p.stitchCounts() }
-            for (i in p.palette.indices) {
-                val e = p.palette[i]
-                val selected = session.colour == i
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                        .border(if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp))
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Paint with this colour") { session.colour = i; if (session.tool != EditTool.ERASE) session.tool = EditTool.PAINT }
-                        .padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Swatch(e.thread.rgb, e.symbol, 44, e.symbolMask)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("${e.thread.label}  ${e.thread.name}", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text("${counts.getOrElse(i) { 0 }} stitches · ${e.strands} strands", style = MaterialTheme.typography.bodyMedium)
-                    }
-                    OutlinedButton(onClick = { changing = i }, modifier = Modifier.heightIn(min = 56.dp)) { Text("Change", style = MaterialTheme.typography.labelLarge) }
-                }
-            }
-            LabelButton("Add a colour", Icons.Filled.Add, { adding = true }, outlined = true)
-        }
-        Fold("Rows and columns", Icons.Filled.TableRows, value = "${p.width} × ${p.height}") {
-            Text("For rows or columns repeated where pages overlap, or missing ones.", style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in listOf(EditTool.REMOVE_ROW, EditTool.REMOVE_COLUMN, EditTool.ADD_ROW, EditTool.ADD_COLUMN)) {
-                    FilterChip(
-                        selected = session.tool == t,
-                        onClick = { session.tool = t },
-                        leadingIcon = { Icon(if (t == EditTool.REMOVE_ROW || t == EditTool.ADD_ROW) Icons.Filled.TableRows else Icons.Filled.ViewColumn, contentDescription = null) },
-                        label = { Text(t.label, style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
-                }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The tools in use all the time, always in the same place.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ControlButton("Undo", Icons.AutoMirrored.Filled.Undo, Modifier.weight(1f), enabled = session.canUndo) { vm.editing.undo() }
+            for ((tool, icon) in listOf(EditTool.MOVE to Icons.Filled.OpenWith, EditTool.PAINT to Icons.Filled.Brush, EditTool.PICK to Icons.Filled.Colorize, EditTool.ERASE to Icons.Outlined.CleaningServices)) {
+                val name = when (tool) { EditTool.MOVE -> "Move"; EditTool.PAINT -> "Paint"; EditTool.PICK -> "Pick"; else -> "Clear" }
+                ControlButton(name, icon, Modifier.weight(1f), on = session.tool == tool) { session.tool = tool }
             }
         }
-        Fold("Mirror", Icons.Filled.Flip, value = "Left to right, or upside down") {
-            Text("For the other half of a mirrored design. Your progress turns with it.", style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabelButton("Left ↔ right", null, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = true, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
-                LabelButton("Upside down", null, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = false, now = now) } }, outlined = true, modifier = Modifier.weight(1f))
-            }
-        }
-        Fold("Pattern", Icons.Filled.Info, value = "${p.title} · ${p.fabricCount}-count") {
-            var title by remember(session.project.id) { mutableStateOf(p.title) }
-            OutlinedTextField(
-                value = title, onValueChange = { title = it.take(80) }, label = { Text("Name") }, singleLine = true,
-                textStyle = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
-            )
-            LabelButton("Save the name", null, { vm.editing.change { pr, now -> PatternEditor.rename(pr, title, now) } }, outlined = true, enabled = title.isNotBlank() && title != p.title)
-            Text("Fabric count", style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (n in FabricCalculator.COUNTS) {
-                    FilterChip(
-                        selected = p.fabricCount == n,
-                        onClick = { vm.editing.change { pr, now -> PatternEditor.setFabricCount(pr, n, now) } },
-                        label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
+        PageTabs(listOf("Colours", "Rows", "Pattern"), tab, { tab = it })
+        key(tab) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (tab) {
+                    0 -> Colours(session, { changing = it }) { adding = true }
+                    1 -> RowsAndColumns(session)
+                    else -> WholePattern(vm, session)
                 }
             }
         }
     }
     if (changing in p.palette.indices) ColourDialog(vm, session, changing) { changing = -1 }
     if (adding) ThreadPicker("Add a colour", onPick = { t -> vm.editing.change { pr, now -> PatternEditor.addColour(pr, t, now) }; adding = false; session.colour = session.project.pattern.palette.lastIndex; session.tool = EditTool.PAINT }) { adding = false }
+}
+
+/** Tap a colour to paint with it; Change swaps the thread. */
+@Composable
+private fun Colours(session: EditSession, onChange: (Int) -> Unit, onAdd: () -> Unit) {
+    val p = session.project.pattern
+    val counts = remember(p) { p.stitchCounts() }
+    for (i in p.palette.indices) {
+        val e = p.palette[i]
+        val selected = session.colour == i
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .border(if (selected) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(role = Role.Button, onClickLabel = "Paint with this colour") { session.colour = i; if (session.tool != EditTool.ERASE) session.tool = EditTool.PAINT }
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Swatch(e.thread.rgb, e.symbol, 44, e.symbolMask)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${e.thread.label}  ${e.thread.name}", style = MaterialTheme.typography.titleSmall)
+                Text("${counts.getOrElse(i) { 0 }} stitches", style = MaterialTheme.typography.bodyMedium)
+            }
+            LabelButton("Change", null, { onChange(i) }, outlined = true)
+        }
+    }
+    LabelButton("Add a colour", Icons.Filled.Add, { onAdd() }, outlined = true)
+}
+
+/** For rows and columns repeated where pages overlap, or missing ones. */
+@Composable
+private fun RowsAndColumns(session: EditSession) {
+    val p = session.project.pattern
+    Text("${p.width} × ${p.height} squares. Take out a row or column that was read twice, or add one that is missing.", style = MaterialTheme.typography.bodyLarge)
+    PickRow(
+        listOf(EditTool.REMOVE_ROW, EditTool.REMOVE_COLUMN, EditTool.ADD_ROW, EditTool.ADD_COLUMN), session.tool, { it.label }, { session.tool = it },
+        icon = { if (it == EditTool.REMOVE_ROW || it == EditTool.ADD_ROW) Icons.Filled.TableRows else Icons.Filled.ViewColumn },
+    )
+}
+
+@Composable
+private fun WholePattern(vm: AppViewModel, session: EditSession) {
+    val p = session.project.pattern
+    var title by remember(session.project.id) { mutableStateOf(p.title) }
+    OutlinedTextField(
+        value = title, onValueChange = { title = it.take(80) }, label = { Text("Name") }, singleLine = true,
+        textStyle = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
+    )
+    LabelButton("Save the name", null, { vm.editing.change { pr, now -> PatternEditor.rename(pr, title, now) } }, outlined = true, enabled = title.isNotBlank() && title != p.title)
+    Text("Fabric count", style = MaterialTheme.typography.titleSmall)
+    PickRow(FabricCalculator.COUNTS, p.fabricCount, { "$it" }, { n -> vm.editing.change { pr, now -> PatternEditor.setFabricCount(pr, n, now) } })
+    Text("Mirror (your progress turns with it)", style = MaterialTheme.typography.titleSmall)
+    LabelButton("Left to right", Icons.Filled.Flip, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = true, now = now) } }, outlined = true, modifier = Modifier.fillMaxWidth())
+    LabelButton("Upside down", Icons.Filled.Flip, { vm.editing.change { pr, now -> PatternEditor.mirror(pr, leftRight = false, now = now) } }, outlined = true, modifier = Modifier.fillMaxWidth())
 }
 
 /** Change one colour: another thread, another symbol, strands, or merge it into a colour it really is. */
@@ -283,14 +263,7 @@ private fun ColourDialog(vm: AppViewModel, session: EditSession, index: Int, onC
                     ) { Text("Use this symbol", style = MaterialTheme.typography.labelLarge) }
                 }
                 Text("Strands", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (n in 1..6) FilterChip(
-                        selected = e.strands == n,
-                        onClick = { vm.editing.change { pr, now -> PatternEditor.setStrands(pr, index, n, now) } },
-                        label = { Text("$n", style = MaterialTheme.typography.labelLarge) },
-                        modifier = Modifier.heightIn(min = 56.dp),
-                    )
-                }
+                PickRow((1..6).toList(), e.strands, { "$it" }, { n -> vm.editing.change { pr, now -> PatternEditor.setStrands(pr, index, n, now) } })
                 if (p.palette.size > 1) {
                     Text("Same thread as another colour? Merge it into:", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

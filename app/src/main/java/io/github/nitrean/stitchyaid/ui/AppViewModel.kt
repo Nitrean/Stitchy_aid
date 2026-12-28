@@ -62,7 +62,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun reopenLastScreen() {
         val last = nav.lastScreen ?: return
         when {
-            last == "settings" -> nav.navigate(Screen.Settings)
+            last == "settings" -> nav.navigate(Screen.Settings())
             last == "library" -> nav.navigate(Screen.Library())
             last.startsWith("project:") -> last.removePrefix("project:").let { id -> if (store.exists(id)) nav.openProject(id) }
             last.startsWith("chart:") -> last.removePrefix("chart:").let { id -> if (store.exists(id)) { nav.openProject(id); stitching.open(id) } }

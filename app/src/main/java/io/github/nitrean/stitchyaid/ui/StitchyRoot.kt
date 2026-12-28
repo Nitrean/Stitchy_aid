@@ -1,50 +1,42 @@
 package io.github.nitrean.stitchyaid.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.dp
-import io.github.nitrean.stitchyaid.ui.add.DemosScreen
+import io.github.nitrean.stitchyaid.core.model.Project
+import io.github.nitrean.stitchyaid.ui.add.AddScreen
 import io.github.nitrean.stitchyaid.ui.app.Screen
+import io.github.nitrean.stitchyaid.ui.chart.ChartLook
 import io.github.nitrean.stitchyaid.ui.chart.ChartScreen
+import io.github.nitrean.stitchyaid.ui.chart.LocalChartLook
 import io.github.nitrean.stitchyaid.ui.common.BusyDialog
-import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
 import io.github.nitrean.stitchyaid.ui.edit.EditScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
 import io.github.nitrean.stitchyaid.ui.library.LibraryScreen
 import io.github.nitrean.stitchyaid.ui.project.ProjectScreen
 import io.github.nitrean.stitchyaid.ui.scan.ScanScreen
+import io.github.nitrean.stitchyaid.ui.settings.SeeingWelcome
 import io.github.nitrean.stitchyaid.ui.settings.SettingsScreen
+import io.github.nitrean.stitchyaid.ui.theme.textRoom
 
 @Composable
 fun StitchyRoot(vm: AppViewModel) {
     // The tablet's own Back gesture does the same as the Back button on screen.
     BackHandler(enabled = vm.nav.backStack.size > 1) { vm.nav.back() }
 
-    Box(Modifier.fillMaxSize()) {
+    val s = vm.settings
+    val look = ChartLook(s.paperLook, s.bigSymbols, s.strongGrid, s.highContrast, s.squareSize.dp, textRoom().coerceAtMost(2f))
+    CompositionLocalProvider(LocalChartLook provides look) {
         when (val screen = vm.nav.current) {
             Screen.Home -> HomeScreen(vm)
-            Screen.Demos -> DemosScreen(vm)
-            Screen.Settings -> SettingsScreen(vm)
+            Screen.Add -> AddScreen(vm)
+            is Screen.Settings -> SettingsScreen(vm, screen.section)
             is Screen.Project -> {
                 if (vm.store.exists(screen.projectId)) ProjectScreen(vm, screen.projectId) else HomeScreen(vm)
             }
@@ -62,8 +54,9 @@ fun StitchyRoot(vm: AppViewModel) {
                 if (session != null && session.project.id == screen.projectId) ChartScreen(vm, session) else HomeScreen(vm)
             }
         }
-
     }
+    // Before anything else, once: words big enough to read.
+    if (!s.seeingAsked) SeeingWelcome(s)
 
     vm.messages.busyText?.let { BusyDialog(it) }
     vm.messages.notice?.let { n -> NoticeDialog(n.title, n.text) { vm.messages.notice = null } }
