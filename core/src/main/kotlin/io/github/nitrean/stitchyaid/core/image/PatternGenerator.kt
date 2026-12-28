@@ -18,6 +18,7 @@ class PreparedPicture internal constructor(
     internal val grid: FloatImage,
     internal val subject: FloatArray?,
     internal val empty: BooleanArray,
+    internal val frame: Brushes.Frame,
 ) {
     /** Whether this is still right for [settings], so only the stitches have to be worked out again. */
     fun fits(settings: PictureSettings): Boolean = key == settings.pictureKey
@@ -67,6 +68,9 @@ object PatternGenerator {
         fun step() { if (cancelled()) throw CancellationException() }
         val s = settings.pictureKey
         val cropped = s.crop?.normalized()?.takeIf { it.width > 0.02f && it.height > 0.02f }?.let { turned.crop(it) } ?: turned
+        val frame = Brushes.Frame(
+            if (cropped === turned) NormRect(0f, 0f, 1f, 1f) else s.crop!!.normalized(), turned.width, turned.height,
+        )
         val sw = s.widthStitches.coerceIn(MIN_WIDTH, MAX_WIDTH)
         val sh = heightFor(sw, cropped.width.toFloat(), cropped.height.toFloat())
 
@@ -84,7 +88,10 @@ object PatternGenerator {
 
         ImageFilters.levels(img, s.level(LevelChannel.ALL), s.level(LevelChannel.RED), s.level(LevelChannel.GREEN), s.level(LevelChannel.BLUE))
         ImageFilters.colourShift(img, s.warmth, s.tint, s.hue)
+        ImageFilters.colourRanges(img, s.ranges)
         ImageFilters.adjust(img, s.brightness, s.contrast, s.saturation)
+        Brushes.paintColour(img, s.strokes, frame)
+        step()
         ImageFilters.median(img, (s.speckles * 3).roundToInt())
         step()
         // Measured in stitches, so a slider does the same to a small and a large pattern.
@@ -95,6 +102,7 @@ object PatternGenerator {
         step()
         if (mask != null) applyBackground(img, mask, s.background)
         ImageFilters.strengthenEdges(img, s.edgeStrength)
+        Brushes.paintDetail(img, s.strokes, frame, perStitch)
         step()
 
         val grid = img.resize(sw, sh)
@@ -104,7 +112,7 @@ object PatternGenerator {
             grid.a[i] < 0.5f || (s.background == BackgroundMode.REMOVE && gridMask != null && gridMask[i] < 0.5f) ||
                 (s.shape == CropShape.OVAL && outsideOval(i % sw, i / sw, sw, sh))
         }
-        return PreparedPicture(s, img.toRgb(), histogram, grid, gridMask, empty)
+        return PreparedPicture(s, img.toRgb(), histogram, grid, gridMask, empty, frame)
     }
 
     /** [onlyThreads] are the thread numbers that may be used, or null for the whole catalogue. */
@@ -122,6 +130,7 @@ object PatternGenerator {
         step()
         val coloured = ColourEdits.apply(chosen, s.edits, catalog)
         val cells = coloured.cells
+        Brushes.mergeThreads(coloured, w, h, s.strokes, picture.frame)
         val knots = StitchTidy.dotsToKnots(coloured, w, h, s.dots)
         // Blended shading is made of single stitches, so tidying would undo it.
         if (!s.blend) StitchTidy.removeSpecks(cells, w, h, (s.tidy * 8).roundToInt())

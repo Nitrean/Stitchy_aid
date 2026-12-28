@@ -70,6 +70,7 @@ import io.github.nitrean.stitchyaid.ui.common.FullScreenPreview
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.PageTabs
 import io.github.nitrean.stitchyaid.ui.common.PictureAndPanel
+import io.github.nitrean.stitchyaid.ui.common.SmallStep
 import io.github.nitrean.stitchyaid.ui.common.TopBarButton
 import io.github.nitrean.stitchyaid.ui.theme.Sizes
 import kotlin.math.roundToInt
@@ -80,11 +81,13 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun PictureScreen(vm: AppViewModel, session: PictureSession) {
-    BackHandler(onBack = vm.pictures::leave)
+    // Back closes the brushes first.
+    val back = { if (session.painting) session.stopPainting() else vm.pictures.leave() }
+    BackHandler(onBack = back)
 
     AppScaffold(
-        title = "My photo",
-        onBack = vm.pictures::leave,
+        title = if (session.painting) "Brushes" else "My photo",
+        onBack = back,
         actions = { if (session.canUndo) TopBarButton("Undo", Icons.AutoMirrored.Filled.Undo, session::undo) },
     ) {
         if (session.pictureSize.first == 0) {
@@ -136,6 +139,7 @@ private fun Preview(session: PictureSession, modifier: Modifier) {
             if (image != null) when {
                 cropping -> BoxEditor(image, s.crop ?: WHOLE, s.shape == CropShape.OVAL, { r -> session.update { it.copy(crop = r.takeIf { b -> b != WHOLE }, subject = null) } }, Modifier.fillMaxSize())
                 session.placingSubject -> BoxEditor(image, s.subjectOrMiddle, false, { r -> session.update { it.copy(subject = r) } }, Modifier.fillMaxSize())
+                session.painting -> BrushPainter(session, image, Modifier.fillMaxSize().padding(12.dp))
                 else -> Image(
                     image,
                     contentDescription = if (stitched) "The pattern" else "The picture",
@@ -164,7 +168,10 @@ private fun Preview(session: PictureSession, modifier: Modifier) {
             else {
                 LabelButton(if (session.showPhoto) "Pattern" else "Photo", if (session.showPhoto) Icons.Filled.GridOn else Icons.Filled.Image,
                     { session.showPhoto(!session.showPhoto) }, Modifier.weight(1f), outlined = true)
-                LabelButton("Bigger", Icons.Filled.Fullscreen, { fullScreen = true }, Modifier.weight(1f), outlined = true)
+                if (session.painting) {
+                    SmallStep("−", "Zoom out", session.brushView.zoom > 1f) { session.brushView.step(1 / 1.5f) }
+                    SmallStep("+", "Zoom in") { session.brushView.step(1.5f) }
+                } else LabelButton("Bigger", Icons.Filled.Fullscreen, { fullScreen = true }, Modifier.weight(1f), outlined = true)
             }
         }
     }
@@ -251,6 +258,17 @@ private fun NormRect.dragged(what: Int, dx: Float, dy: Float): NormRect {
 
 @Composable
 private fun Controls(vm: AppViewModel, session: PictureSession, modifier: Modifier) {
+    if (session.painting) {
+        Column(modifier) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { BrushControls(session) }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            LabelButton("Done", Icons.Filled.Check, session::stopPainting, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
+        }
+        return
+    }
     Column(modifier) {
         PageTabs(PictureStep.entries.map { it.label }, session.step.ordinal, { session.go(PictureStep.entries[it]) }, Modifier.padding(8.dp))
         // Each tab starts at its top.

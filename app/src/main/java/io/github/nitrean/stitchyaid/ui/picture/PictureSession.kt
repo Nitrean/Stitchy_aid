@@ -1,14 +1,19 @@
 package io.github.nitrean.stitchyaid.ui.picture
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import io.github.nitrean.stitchyaid.core.image.BrushKind
+import io.github.nitrean.stitchyaid.core.image.BrushStroke
 import io.github.nitrean.stitchyaid.core.image.ColourEdit
 import io.github.nitrean.stitchyaid.core.image.LevelChannel
+import io.github.nitrean.stitchyaid.core.image.NormRect
 import io.github.nitrean.stitchyaid.core.image.PatternGenerator
 import io.github.nitrean.stitchyaid.core.image.PictureSettings
 import io.github.nitrean.stitchyaid.core.image.PreparedPicture
@@ -47,6 +52,55 @@ class PictureSession(private val scope: CoroutineScope) {
     /** The box round the subject is being placed. */
     var placingSubject by mutableStateOf(false)
         private set
+
+    // ---- Brushes: change only the part that is painted ----
+
+    /** The brushes are open, on top of the tab they were opened from. */
+    var painting by mutableStateOf(false)
+        private set
+    var brush by mutableStateOf(BrushKind.CONTRAST)
+        private set
+    var brushTool by mutableStateOf(BrushTool.PAINT)
+    /** The brush's radius on an unzoomed picture, as a part of the picture's longer side. */
+    var brushSize by mutableFloatStateOf(0.05f)
+    private val brushAmounts = mutableStateMapOf<BrushKind, Float>()
+    /** Each brush remembers its own strength; it counts for the next stroke. */
+    val brushAmount: Float get() = brushAmounts[brush] ?: brush.start
+    val brushView = BrushView()
+
+    /** The brush stays as big under the finger when zoomed in, so it paints finer. */
+    val radius: Float get() = brushSize / brushView.zoom
+
+    /** The part of the whole picture that is seen after cropping. */
+    val shownPart: NormRect get() = settings.crop?.normalized()?.takeIf { it.width > 0.02f && it.height > 0.02f } ?: NormRect(0f, 0f, 1f, 1f)
+
+    /** The size of the whole picture as it is turned now. */
+    val wholeSize: Pair<Int, Int> get() = pictureSize.let { if (settings.quarterTurns % 2 != 0) it.second to it.first else it }
+
+    fun paint(with: BrushKind = brush) {
+        placingSubject = false
+        painting = true
+        brushTool = BrushTool.PAINT
+        pickBrush(with)
+    }
+
+    fun stopPainting() { painting = false }
+
+    fun pickBrush(kind: BrushKind) {
+        brush = kind
+        // Merging is about threads, so it only shows in the pattern.
+        if (kind == BrushKind.MERGE) showPhoto = false
+    }
+
+    fun changeBrushAmount(v: Float) { brushAmounts[brush] = v }
+
+    /** A finished stroke, one Undo each. */
+    fun stroke(path: List<Pair<Float, Float>>) {
+        val made = BrushStroke.of(brush.takeIf { brushTool == BrushTool.PAINT }, if (brushTool == BrushTool.PAINT) brushAmount else 0f, radius, path)
+        lastChange = 0
+        update { it.copy(strokes = it.strokes + made) }
+        lastChange = 0
+    }
 
     /** The whole picture, turned and mirrored: the crop box is drawn on it. */
     var wholeBitmap by mutableStateOf<ImageBitmap?>(null)
@@ -108,6 +162,7 @@ class PictureSession(private val scope: CoroutineScope) {
         step = to
         showPhoto = to == PictureStep.LIGHT
         placingSubject = false
+        painting = false
     }
 
     fun showPhoto(yes: Boolean) {
@@ -117,7 +172,7 @@ class PictureSession(private val scope: CoroutineScope) {
 
     fun placeSubject(yes: Boolean) {
         placingSubject = yes
-        if (yes) showPhoto = true
+        if (yes) { showPhoto = true; painting = false }
     }
 
     fun update(change: (PictureSettings) -> PictureSettings) = change(change(settings), onlyThreads)

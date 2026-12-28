@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Flip
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Portrait
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,17 +38,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.core.image.BackgroundMode
+import io.github.nitrean.stitchyaid.core.image.BrushKind
+import io.github.nitrean.stitchyaid.core.image.ColourRange
 import io.github.nitrean.stitchyaid.core.image.CropShape
 import io.github.nitrean.stitchyaid.core.image.DotStitch
+import io.github.nitrean.stitchyaid.core.image.FloatImage
+import io.github.nitrean.stitchyaid.core.image.HueShift
+import io.github.nitrean.stitchyaid.core.image.ImageFilters
 import io.github.nitrean.stitchyaid.core.image.LevelChannel
 import io.github.nitrean.stitchyaid.core.image.LevelSet
 import io.github.nitrean.stitchyaid.core.image.NormRect
 import io.github.nitrean.stitchyaid.core.image.PatternGenerator
 import io.github.nitrean.stitchyaid.core.image.PictureSettings
 import io.github.nitrean.stitchyaid.core.image.PictureStyle
+import io.github.nitrean.stitchyaid.core.image.RgbImage
 import io.github.nitrean.stitchyaid.core.threads.FabricCalculator
 import io.github.nitrean.stitchyaid.core.threads.ThreadCatalog
 import io.github.nitrean.stitchyaid.ui.AppViewModel
@@ -65,10 +74,12 @@ import kotlin.math.roundToInt
 @Composable
 private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge)
 
-private fun percent(v: Float) = "${(v * 100).roundToInt()}%"
+internal fun percent(v: Float) = "${(v * 100).roundToInt()}%"
 
 /** For sliders with nothing in the middle: +20, 0, −20. */
-private fun signed(v: Float) = (v * 100).roundToInt().let { if (it > 0) "+$it" else if (it < 0) "−${-it}" else "0" }
+internal fun signed(v: Float) = (v * 100).roundToInt().let { if (it > 0) "+$it" else if (it < 0) "−${-it}" else "0" }
+
+internal fun degrees(v: Float) = v.roundToInt().let { if (it > 0) "+$it°" else if (it < 0) "−${-it}°" else "0°" }
 
 // ---- Crop ----------------------------------------------------------------------
 
@@ -102,9 +113,13 @@ private fun middleBox(ratio: Float, aspect: Float): NormRect =
 internal fun LightControls(session: PictureSession) {
     val s = session.settings
     LabelButton("Fix the light for me", Icons.Filled.AutoFixHigh, session::fixLight, Modifier.fillMaxWidth(), enabled = session.histogram != null)
+    LabelButton("Change a part with a brush", Icons.Filled.Brush, { session.paint() }, Modifier.fillMaxWidth(), outlined = true)
     LabelSlider("Brightness", s.brightness, -1f..1f, { v -> session.update { it.copy(brightness = v) } }, valueText = signed(s.brightness))
     LabelSlider("Contrast", s.contrast, -1f..1f, { v -> session.update { it.copy(contrast = v) } }, valueText = signed(s.contrast))
-    LabelSlider("Colour strength", s.saturation, -1f..1f, { v -> session.update { it.copy(saturation = v) } }, valueText = signed(s.saturation))
+    LabelSlider("Saturation", s.saturation, -1f..1f, { v -> session.update { it.copy(saturation = v) } }, help = "How strong the colours are.", valueText = signed(s.saturation))
+    LabelSlider("Hue", s.hue, -180f..180f, { v -> session.update { it.copy(hue = v) } }, help = "Turns every colour into another.", step = 10f, valueText = degrees(s.hue))
+    if (s.hue != 0f) HueStrip { ImageFilters.colourShift(it, 0f, 0f, s.hue) }
+    OneColour(session)
 
     Fold("Look", Icons.Filled.Style, value = s.style.label) { close ->
         PickRow(PictureStyle.entries, s.style, { it.label }, { v -> session.update { it.copy(style = v) }; close() })
@@ -124,21 +139,55 @@ internal fun LightControls(session: PictureSession) {
         LabelSlider("Smooth patches", s.smoothAreas, 0f..1f, { v -> session.update { it.copy(smoothAreas = v) } }, help = "Evens out colours but keeps the edges.", valueText = percent(s.smoothAreas))
         LabelSlider("Sharpen edges", s.edgeStrength, 0f..1f, { v -> session.update { it.copy(edgeStrength = v) } }, valueText = percent(s.edgeStrength))
     }
-    Fold("Tone of the colours", Icons.Filled.Palette, value = if (s.warmth == 0f && s.tint == 0f && s.hue == 0f) "As in the photo" else "Changed") {
+    Fold("Tone of the colours", Icons.Filled.Palette, value = if (s.warmth == 0f && s.tint == 0f) "As in the photo" else "Changed") {
         LabelSlider("Warmth", s.warmth, -1f..1f, { v -> session.update { it.copy(warmth = v) } }, help = "Left: cooler and bluer. Right: warmer and golden.", valueText = signed(s.warmth))
         LabelSlider("Green to pink", s.tint, -1f..1f, { v -> session.update { it.copy(tint = v) } }, valueText = signed(s.tint))
-        LabelSlider("Shift all colours", s.hue, -180f..180f, { v -> session.update { it.copy(hue = v) } }, valueText = "${s.hue.roundToInt()}°")
     }
     Levels(session)
     LabelButton("Undo all picture changes", Icons.Filled.Restore, {
         session.update { now ->
             val fresh = PictureSettings()
             now.copy(
-                brightness = 0f, contrast = 0f, saturation = 0f, warmth = 0f, tint = 0f, hue = 0f, levels = emptyMap(), blur = 0f,
+                brightness = 0f, contrast = 0f, saturation = 0f, warmth = 0f, tint = 0f, hue = 0f, levels = emptyMap(),
+                ranges = emptyMap(), strokes = emptyList(), blur = 0f,
                 speckles = fresh.speckles, smoothAreas = fresh.smoothAreas, edgeStrength = fresh.edgeStrength, style = fresh.style, background = fresh.background,
             )
         }
     }, Modifier.fillMaxWidth(), outlined = true)
+}
+
+/** Hue, saturation and brightness of only the reds, only the blues… */
+@Composable
+private fun OneColour(session: PictureSession) {
+    val s = session.settings
+    var range by remember { mutableStateOf(ColourRange.RED) }
+    val now = s.shift(range)
+    fun set(to: HueShift) = session.update { it.withShift(range, to) }
+    Fold("One colour at a time", Icons.Filled.Tune, value = if (s.ranges.isEmpty()) "Only the reds, only the blues…" else s.ranges.keys.sorted().joinToString { it.label } + " changed") {
+        PickRow(ColourRange.entries, range, { it.label }, { range = it })
+        val which = range.label.lowercase()
+        LabelSlider("Hue of $which", now.hue, -180f..180f, { set(now.copy(hue = it)) }, step = 10f, valueText = degrees(now.hue))
+        LabelSlider("Saturation of $which", now.saturation, -1f..1f, { set(now.copy(saturation = it)) }, valueText = signed(now.saturation))
+        LabelSlider("Brightness of $which", now.brightness, -1f..1f, { set(now.copy(brightness = it)) }, valueText = signed(now.brightness))
+        HueStrip { ImageFilters.colourRanges(it, s.ranges) }
+        if (!now.isPlain) LabelButton("Put back", Icons.Filled.Restore, { set(HueShift()) }, outlined = true)
+    }
+}
+
+/** All colours in a row, and under them what [change] makes of each. */
+@Composable
+internal fun HueStrip(change: (FloatImage) -> Unit) {
+    val n = 72
+    val before = remember { IntArray(n) { android.graphics.Color.HSVToColor(floatArrayOf(it * 360f / n, 0.75f, 0.85f)) } }
+    val after = RgbImage(n, 1, before.copyOf()).toFloat().also(change).toRgb().pixels
+    // The slider says the same in words.
+    Canvas(Modifier.fillMaxWidth().height(48.dp).border(1.dp, MaterialTheme.colorScheme.outline).padding(1.dp).clearAndSetSemantics {}) {
+        val step = size.width / n
+        for (i in 0 until n) {
+            drawRect(Color(before[i]), Offset(i * step, 0f), Size(step + 1, size.height / 2))
+            drawRect(Color(after[i]), Offset(i * step, size.height / 2), Size(step + 1, size.height / 2))
+        }
+    }
 }
 
 @Composable
@@ -198,6 +247,7 @@ internal fun ColourControls(vm: AppViewModel, session: PictureSession) {
     }
     SwitchRow("Soft shading", null, s.blend, { v -> session.update { it.copy(blend = v) } }, help = "Mixes stitches of two colours. More work to stitch.")
     LabelSlider("Join similar colours", s.mergeSimilar, 0f..1f, { v -> session.update { it.copy(mergeSimilar = v) } }, valueText = percent(s.mergeSimilar))
+    LabelButton("Merge colours with a brush", Icons.Filled.Brush, { session.paint(BrushKind.MERGE) }, Modifier.fillMaxWidth(), outlined = true)
     if (pattern == null) return
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     SectionTitle("${pattern.palette.size} DMC threads")

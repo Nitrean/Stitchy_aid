@@ -5,6 +5,14 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 2.3
+
+More control when a photo becomes a pattern.
+
+- **Brushes.** My photo → Picture → Change a part with a brush. Stroke over the picture with your finger and only that part changes: merge colours, contrast, brightness, saturation, hue, warmth, blur or sharpen. Set how strong and how big the brush is, zoom in with + and − or two fingers, and rub out what you painted. Each stroke is one Undo.
+- **The merge brush** joins the threads that look alike where you paint, so a sky or a wall takes fewer colours while the rest keeps its detail. It is also under Colours.
+- **Hue, saturation and brightness** are sliders next to each other, for the whole picture. Under One colour at a time they work on only the reds, only the blues, and so on.
+
 ## Version 2.2
 
 Your work keeps itself safe, and is waiting when you come back.

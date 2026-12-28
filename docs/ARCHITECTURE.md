@@ -46,7 +46,7 @@ and shows the result.
 | `io` | `FormatDetector` (what is this file, from its bytes), one reader per format, `PatternImporter` (the single entry point), `ProjectCodec` (project JSON), `Backup` (zip of projects + photos + sewing box and settings), `BackupMerge` (what opening one does), `AutoBackup` (when one is due, which old ones go), `Draft` (unfinished photos and scans). |
 | `pdf` | Reads a designer's PDF from what it draws: `GridFinder`, `PageReader`, `PageJoiner`, `PdfChartReader`. |
 | `scan`, and in `image` what it shares | The picture scanner: find the chart, straighten it, fix colours, read squares and part stitches, read the key. |
-| `image` | A photo becomes a pattern: `PictureSettings` (every choice), `PatternGenerator` (the only entry point), `ImageFilters`, `SubjectMask`, `ThreadChooser`, `ColourEdits`, `StitchTidy`, `SpecialStitches`. |
+| `image` | A photo becomes a pattern: `PictureSettings` (every choice), `PatternGenerator` (the only entry point), `ImageFilters`, `Brushes` (changes only where the person painted), `SubjectMask`, `ThreadChooser`, `ColourEdits`, `StitchTidy`, `SpecialStitches`. |
 | `color` | Colour maths (Lab, ΔE2000). |
 | `progress` | `CellSet` (bit set), `ProgressTracker` (marking + undo/redo), `StitchHits` (what a tap or swipe hits), `History` (daily totals, time, pace, streaks, goals). |
 | `plan` | `StitchPlanner` (the order to stitch in), `Parking` (working areas and where threads wait). |
@@ -184,6 +184,11 @@ next time the app opens.
 the background and come back to (`AppViewModel.open`), or *Go straight back in* turned on: the same
 screen again. Files opened with Needlework wait for `AppServices.ready`, so they never meet a half-read list.
 
+Brush strokes (`BrushStroke`) are part of `PictureSettings` like every other choice, in 0..1 of the whole
+turned picture, so they stay on their spot when it is cropped, turned or mirrored. For each kind of
+brush the last stroke over a spot counts, so painting twice isn't stronger. Light and detail brushes
+work in `prepare`; the merge brush joins threads, so it works in `stitch` and needs no new filtering.
+
 **Fix or recolour.** Each tool calls one `PatternEditor` function; the result is saved at once
 and the previous project goes on the Undo stack.
 
@@ -238,7 +243,7 @@ else opens from one of them and has Back:
 | Stitcher (panes Colours, Plan, Tools) | Pattern page and Patterns → Continue stitching |
 | Fix or recolour (tool row; tabs Colours, Rows, Pattern) | Pattern page → Details |
 | Scanner (tabs for its four steps) | Add → Scan, or a picture / scanned PDF |
-| My photo (tabs Crop, Picture, Colours, Stitches; Make the pattern always in view) | Add → Turn a photo into a pattern, or the Scanner when the picture is not a chart |
+| My photo (tabs Crop, Picture, Colours, Stitches; Make the pattern always in view; the brushes open on top of a tab, and Back or Done closes them) | Add → Turn a photo into a pattern, or the Scanner when the picture is not a chart |
 
 `Navigator.go(place)` switches place; `openAdd()`, `openLibrary(projectId)` and
 `openSettings(section)` open a place, the last two also on top of an open pattern, so Back returns

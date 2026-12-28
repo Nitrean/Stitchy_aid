@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 /**
  * Whole-picture filters for turning a photo into something pleasant to stitch.
- * None of them paint on the picture: every one works on the picture as a whole.
+ * Every one works on the picture as a whole; [Brushes] uses some of them on a painted part.
  * All work in place on a [FloatImage] and return it.
  */
 object ImageFilters {
@@ -274,6 +274,66 @@ object ImageFilters {
             img.r[i] = clamp(y + 0.956f * u2 + 0.621f * v2 + warmth * 32f + tint * 14f)
             img.g[i] = clamp(y - 0.272f * u2 - 0.647f * v2 + warmth * 6f - tint * 24f)
             img.b[i] = clamp(y - 1.106f * u2 + 1.703f * v2 - warmth * 38f + tint * 14f)
+        }
+        return img
+    }
+
+    /**
+     * Hue, saturation and brightness of one range of colours at a time (see [ColourRange]). Colours in
+     * between two ranges follow both, so no hard borders appear, and greys are left alone.
+     */
+    fun colourRanges(img: FloatImage, ranges: Map<ColourRange, HueShift>): FloatImage {
+        val used = ranges.filterValues { !it.isPlain }
+        if (used.isEmpty()) return img
+        // For every degree of hue how much of each change it gets.
+        val hue = FloatArray(360); val sat = FloatArray(360); val light = FloatArray(360)
+        for (d in 0 until 360) for ((range, shift) in used) {
+            val k = range.share(d.toFloat())
+            hue[d] += shift.hue * k; sat[d] += shift.saturation * k; light[d] += shift.brightness * k
+        }
+        val one = FloatImage(1, 1, FloatArray(1), FloatArray(1), FloatArray(1), FloatArray(1))
+        for (i in 0 until img.size) {
+            val r = img.r[i]; val g = img.g[i]; val b = img.b[i]
+            val top = max(r, max(g, b)); val spread = top - min(r, min(g, b))
+            // Nearly grey: its hue is chance. A dark colour is judged by how strong it is for its darkness.
+            val strength = ((spread / max(40f, top) - 0.08f) / 0.17f).coerceIn(0f, 1f)
+            if (strength <= 0f) continue
+            val d = when (top) {
+                r -> 60f * ((g - b) / spread)
+                g -> 60f * ((b - r) / spread + 2f)
+                else -> 60f * ((r - g) / spread + 4f)
+            }.let { it.roundToInt().mod(360) }
+            if (hue[d] == 0f && sat[d] == 0f && light[d] == 0f) continue
+            one.r[0] = r; one.g[0] = g; one.b[0] = b
+            colourShift(one, 0f, 0f, hue[d] * strength)
+            adjust(one, light[d] * strength, 0f, sat[d] * strength)
+            img.r[i] = one.r[0]; img.g[i] = one.g[0]; img.b[i] = one.b[0]
+        }
+        return img
+    }
+
+    /** More ([amounts] above 0) or less contrast with what is round each pixel, so a dark corner doesn't just turn black. */
+    fun localContrast(img: FloatImage, amounts: FloatArray): FloatImage {
+        val round = FloatArray(img.size) { 0.299f * img.r[it] + 0.587f * img.g[it] + 0.114f * img.b[it] }
+        val light = round.copyOf()
+        blurChannel(round, img.width, img.height, max(2, img.width / 16))
+        for (i in 0 until img.size) {
+            val a = amounts[i]
+            if (a == 0f) continue
+            val add = (light[i] - round[i]) * (if (a > 0f) a * 2f else a)
+            img.r[i] = clamp(img.r[i] + add); img.g[i] = clamp(img.g[i] + add); img.b[i] = clamp(img.b[i] + add)
+        }
+        return img
+    }
+
+    /** Makes every pixel differ more from [soft], a blurred copy, by its own amount. */
+    fun sharpenFrom(img: FloatImage, soft: FloatImage, amounts: FloatArray): FloatImage {
+        for (i in 0 until img.size) {
+            val k = amounts[i] * 2.5f
+            if (k <= 0f) continue
+            img.r[i] = clamp(img.r[i] + (img.r[i] - soft.r[i]) * k)
+            img.g[i] = clamp(img.g[i] + (img.g[i] - soft.g[i]) * k)
+            img.b[i] = clamp(img.b[i] + (img.b[i] - soft.b[i]) * k)
         }
         return img
     }
