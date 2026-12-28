@@ -9,6 +9,8 @@ import android.graphics.Shader
 import android.os.Looper
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +22,7 @@ import androidx.core.graphics.withTranslation
 import androidx.test.core.app.ApplicationProvider
 import io.github.nitrean.stitchyaid.StitchyApp
 import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
+import io.github.nitrean.stitchyaid.core.image.BrushKind
 import io.github.nitrean.stitchyaid.core.image.ColourEdit
 import io.github.nitrean.stitchyaid.core.image.EditKind
 import io.github.nitrean.stitchyaid.core.image.NormRect
@@ -449,6 +452,74 @@ abstract class ScreenTest(private val sizeName: String) {
         shoot("photo-made")
     }
 
+    /** Strokes over the picture with a finger, at 0..1 of the view. */
+    private fun strokeOver(vararg at: Pair<Float, Float>) {
+        compose.onNodeWithContentDescription("Stroke over it", substring = true).performTouchInput {
+            fun spot(p: Pair<Float, Float>) = androidx.compose.ui.geometry.Offset(width * p.first, height * p.second)
+            down(spot(at[0]))
+            for (p in at.drop(1)) moveTo(spot(p))
+            up()
+        }
+    }
+
+    @Test
+    fun photoBrushes() {
+        openPhoto()
+        val session = vm.pictures.session!!
+        tap("Picture")
+        val before = session.filteredBitmap
+        tap("Change a part with a brush")
+        shows("Done")
+        waitForPattern()
+        shoot("photo-brush")
+        // The finger is on the spot that changes, also on a turned and cropped picture.
+        strokeOver(0.45f to 0.5f, 0.5f to 0.5f, 0.55f to 0.5f)
+        val stroke = session.settings.strokes.single()
+        assertEquals(BrushKind.CONTRAST, stroke.kind)
+        assertEquals(0.5f, stroke.points[2], 0.01f)
+        assertEquals(0.5f, stroke.points[3], 0.01f)
+        waitForPattern()
+        assertTrue(session.filteredBitmap !== before)
+        compose.runOnUiThread { session.update { it.copy(crop = NormRect(0f, 0f, 0.5f, 0.5f)) } }
+        waitForPattern()
+        strokeOver(0.5f to 0.5f)
+        assertEquals(0.25f, session.settings.strokes.last().points[0], 0.01f)
+        waitForPattern()
+        // Each stroke is one Undo.
+        tap("Undo")
+        waitForPattern()
+        assertEquals(1, session.settings.strokes.size)
+        tap("Undo")
+        waitForPattern()
+
+        compose.runOnUiThread { session.pickBrush(BrushKind.HUE); session.brushSize = 0.09f }
+        strokeOver(0.4f to 0.4f, 0.6f to 0.4f, 0.6f to 0.55f)
+        waitForPattern()
+        shoot("photo-brush-hue")
+        compose.onAllNodesWithText("Rub out").onFirst().performScrollTo()
+        tap("Rub out")
+        shoot("photo-brush-rub-out")
+
+        // Merging makes fewer colours in the sky and shows on the pattern.
+        compose.runOnUiThread { session.go(PictureStep.COLOURS); session.update { it.copy(strokes = emptyList()) } }
+        waitForPattern()
+        fun sky() = session.pattern!!.let { p -> (0 until 12).flatMap { y -> (5 until 95).map { x -> p.colorAt(x, y) } }.distinct().size }
+        val had = sky()
+        compose.runOnUiThread { session.paint(BrushKind.MERGE); session.changeBrushAmount(0.6f); session.brushSize = 0.2f }
+        assertFalse(session.showPhoto)
+        compose.runOnUiThread { session.stroke((0..20).map { it / 20f to 0.1f }) }
+        waitForPattern()
+        assertTrue("$had colours became ${sky()}", sky() < had)
+        shoot("photo-brush-merge")
+
+        seeEverythingBig()
+        shows("Done")
+        shoot("photo-brush-big")
+        tap("Back")
+        assertFalse(session.painting)
+        shows("Make the pattern")
+    }
+
     @Test
     fun photoSpecialStitches() {
         openPhoto()
@@ -475,10 +546,10 @@ abstract class ScreenTest(private val sizeName: String) {
         tap("Picture")
         tap("Fix the light for me")
         waitForPattern()
-        for (fold in listOf("Levels", "Background", "Look")) {
+        for (fold in listOf("One colour at a time", "Levels", "Background", "Look")) {
             compose.onAllNodesWithText(fold).onFirst().performScrollTo()
             tap(fold)
-            shoot("photo-fold-${fold.lowercase()}")
+            shoot("photo-fold-${fold.lowercase().replace(' ', '-')}")
             tap(fold)
         }
         seeEverythingBig()

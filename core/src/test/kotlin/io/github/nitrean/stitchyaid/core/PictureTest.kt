@@ -2,11 +2,15 @@ package io.github.nitrean.stitchyaid.core
 
 import io.github.nitrean.stitchyaid.core.color.ColorMath
 import io.github.nitrean.stitchyaid.core.image.BackgroundMode
+import io.github.nitrean.stitchyaid.core.image.BrushKind
+import io.github.nitrean.stitchyaid.core.image.BrushStroke
 import io.github.nitrean.stitchyaid.core.image.ColourEdit
 import io.github.nitrean.stitchyaid.core.image.ColourEdits
+import io.github.nitrean.stitchyaid.core.image.ColourRange
 import io.github.nitrean.stitchyaid.core.image.CropShape
 import io.github.nitrean.stitchyaid.core.image.DotStitch
 import io.github.nitrean.stitchyaid.core.image.EditKind
+import io.github.nitrean.stitchyaid.core.image.HueShift
 import io.github.nitrean.stitchyaid.core.image.LevelChannel
 import io.github.nitrean.stitchyaid.core.image.LevelSet
 import io.github.nitrean.stitchyaid.core.image.NormRect
@@ -241,5 +245,80 @@ class PictureTest {
         assertEquals(ThreadFamily.BROWN, of("433"))
         assertEquals(ThreadCatalog.DMC.threads.size, ThreadFamily.entries.sumOf { ThreadFamily.threads(it).size })
         for (f in ThreadFamily.entries) assertTrue(ThreadFamily.threads(f).size >= 15, "$f has ${ThreadFamily.threads(f).size}")
+    }
+
+    // ---- Brushes ---------------------------------------------------------------
+
+    /** Down the left quarter of the picture. */
+    private fun leftSide(kind: BrushKind?, amount: Float) = BrushStroke.of(kind, amount, 0.15f, (0..20).map { 0.15f to it / 20f })
+
+    private fun filtered(img: RgbImage, s: PictureSettings) = PatternGenerator.prepare(PatternGenerator.oriented(img, s), s).filtered
+
+    @Test fun aBrushOnlyChangesWhereItIsPainted() {
+        val before = filtered(rainbow, plain)
+        for (kind in BrushKind.entries - BrushKind.MERGE) {
+            val striped = image(200, 100) { x, y -> if ((x / 10 + y / 10) % 2 == 0) 0x9A6040 else 0x6A7090 }
+            val was = filtered(striped, plain)
+            val now = filtered(striped, plain.copy(strokes = listOf(leftSide(kind, 0.6f))))
+            val changed = now.pixels.indices.filter { now.pixels[it] != was.pixels[it] }.map { it % now.width }
+            assertTrue(changed.isNotEmpty(), "$kind did nothing")
+            assertTrue(changed.max() <= now.width * 0.31f, "$kind reached ${changed.max()} of ${now.width}")
+        }
+        // The rubber takes everything off again, and what was never painted is worth nothing to rub out.
+        val rubbed = plain.copy(strokes = listOf(leftSide(BrushKind.HUE, 0.5f), BrushStroke.of(null, 0f, 0.4f, (0..20).map { 0.15f to it / 20f })))
+        assertTrue(before.pixels.contentEquals(filtered(rainbow, rubbed).pixels))
+        val merged = plain.copy(strokes = listOf(leftSide(BrushKind.MERGE, 0.5f)))
+        assertTrue(PatternGenerator.prepare(rainbow, plain).fits(merged), "merging needs no new filtering")
+    }
+
+    @Test fun paintingTwiceIsNotStronger() {
+        val once = plain.copy(strokes = listOf(leftSide(BrushKind.BRIGHTNESS, 0.3f)))
+        val a = filtered(ball, once); val b = filtered(ball, once.copy(strokes = once.strokes + once.strokes))
+        val middle = a.width * a.height / 2 + (a.width * 0.15f).toInt()
+        assertEquals(a.pixels[middle], b.pixels[middle])
+        assertNotEquals(filtered(ball, plain).pixels[middle], a.pixels[middle])
+    }
+
+    @Test fun mergeBrushJoinsLikeColoursOnlyThere() {
+        val s = plain.copy(maxColors = 20)
+        val was = PatternGenerator.generate(ball, s)
+        val now = PatternGenerator.generate(ball, s.copy(strokes = listOf(BrushStroke.of(BrushKind.MERGE, 0.5f, 0.12f, listOf(0.5f to 0.5f)))))
+        fun colours(p: Pattern, xs: IntRange, ys: IntRange) = ys.flatMap { y -> xs.map { x -> p.palette[p.colorAt(x, y)].thread.code } }
+        assertTrue(colours(was, 17..22, 17..22).distinct().size >= 3)
+        assertEquals(1, colours(now, 17..22, 17..22).distinct().size)
+        assertEquals(colours(was, 0..39, 0..13), colours(now, 0..39, 0..13), "outside the brush nothing changes")
+        // Red petals and a blue sky are not alike, so painting over both keeps both.
+        val edge = PatternGenerator.generate(ball, s.copy(strokes = listOf(leftSide(BrushKind.MERGE, 0.5f), BrushStroke.of(BrushKind.MERGE, 0.5f, 0.1f, listOf(0.1f to 0.5f, 0.4f to 0.5f)))))
+        assertNotEquals(edge.palette[edge.colorAt(1, 20)].thread, edge.palette[edge.colorAt(14, 20)].thread)
+    }
+
+    @Test fun strokesStayOnTheirSpot() {
+        val spot = BrushStroke.of(BrushKind.BRIGHTNESS, -0.9f, 0.1f, listOf(0.25f to 0.25f))
+        val white = image(200, 100) { _, _ -> 0xF0F0F0 }
+        fun darkest(s: PictureSettings): Pair<Float, Float> {
+            val f = filtered(white, s)
+            val dark = f.pixels.indices.filter { ColorMath.red(f.pixels[it]) < 150 }
+            return dark.map { it % f.width + 0.5f }.average().toFloat() / f.width to dark.map { it / f.width + 0.5f }.average().toFloat() / f.height
+        }
+        fun near(x: Float, y: Float, s: PictureSettings) = darkest(s).let { assertTrue(hypot(it.first - x, it.second - y) < 0.03f, "$it instead of $x, $y") }
+        val s = plain.copy(strokes = listOf(spot))
+        near(0.25f, 0.25f, s)
+        near(0.75f, 0.25f, s.turned())
+        near(0.75f, 0.25f, s.flipped())
+        near(0.75f, 0.75f, s.flipped().turned())
+        near(0.25f, 0.25f, s.flipped().turned().flipped().turned())
+        near(0.5f, 0.5f, s.copy(crop = NormRect(0f, 0f, 0.5f, 0.5f)))
+    }
+
+    @Test fun oneRangeOfColoursAtATime() {
+        val both = image(80, 80) { x, _ -> if (x < 40) 0xC03030 else 0x3050C0 }
+        val s = plain.withShift(ColourRange.BLUE, HueShift(hue = -90f, saturation = 0.2f))
+        val f = filtered(both, s)
+        assertEquals(0xC03030, f.pixels[f.width * 10 + 5] and 0xFFFFFF, "red stays")
+        assertNotEquals(0x3050C0, f.pixels[f.width * 10 + f.width - 5] and 0xFFFFFF)
+        val grey = image(80, 80) { x, _ -> if (x < 40) 0x808080 else 0x404040 }
+        assertTrue(filtered(grey, plain).pixels.contentEquals(filtered(grey, s).pixels), "greys stay")
+        assertEquals(plain, s.withShift(ColourRange.BLUE, HueShift()), "putting it back leaves nothing behind")
+        assertEquals(0.4f, plain.withShift(null, HueShift(10f, 0.4f, 0.1f)).saturation, "all colours are the usual sliders")
     }
 }

@@ -45,6 +45,25 @@ data class LevelSet(val dark: Float = 0f, val middle: Float = 0f, val light: Flo
 
 enum class LevelChannel(val label: String) { ALL("All"), RED("Red"), GREEN("Green"), BLUE("Blue") }
 
+/** Hue in degrees (-180..180), saturation and brightness -1..1. */
+@Serializable
+data class HueShift(val hue: Float = 0f, val saturation: Float = 0f, val brightness: Float = 0f) {
+    val isPlain: Boolean get() = hue == 0f && saturation == 0f && brightness == 0f
+}
+
+/** The ranges of colour that can be changed apart from the others; [at] is the hue in the middle of each. */
+enum class ColourRange(val label: String, val at: Float) {
+    RED("Red", 0f), ORANGE("Orange", 28f), YELLOW("Yellow", 56f), GREEN("Green", 120f), BLUE("Blue", 215f), PURPLE("Purple", 275f), PINK("Pink", 325f);
+
+    /** How much a hue belongs to this range: 1 in its middle, 0 at the middle of the next. The shares of a hue add up to 1. */
+    internal fun share(hue: Float): Float {
+        val next = entries[(ordinal + 1) % entries.size]; val before = entries[(ordinal + entries.size - 1) % entries.size]
+        val up = (hue - at).mod(360f); val down = (at - hue).mod(360f)
+        val toNext = (next.at - at).mod(360f); val toBefore = (at - before.at).mod(360f)
+        return max(1f - up / toNext, 1f - down / toBefore).coerceAtLeast(0f)
+    }
+}
+
 enum class EditKind { SWAP, LEAVE_OUT, UNSTITCHED }
 
 /**
@@ -76,6 +95,10 @@ data class PictureSettings(
     /** Degrees, -180..180. */
     val hue: Float = 0f,
     val levels: Map<LevelChannel, LevelSet> = emptyMap(),
+    /** Hue, saturation and brightness of one range of colours; [hue], [saturation] and [brightness] are for all. */
+    val ranges: Map<ColourRange, HueShift> = emptyMap(),
+    /** What was painted with a brush, in the order it was done. */
+    val strokes: List<BrushStroke> = emptyList(),
     // Soften and sharpen, 0..1
     val blur: Float = 0f,
     /** Takes out speckles and camera noise. */
@@ -110,6 +133,15 @@ data class PictureSettings(
     val halfBackground: Boolean = false,
     val dots: DotStitch = DotStitch.NONE,
 ) {
+    /** The change to one range of colours, or to all of them for null. */
+    fun shift(range: ColourRange?): HueShift = if (range == null) HueShift(hue, saturation, brightness) else ranges[range] ?: HueShift()
+
+    fun withShift(range: ColourRange?, to: HueShift): PictureSettings = when {
+        range == null -> copy(hue = to.hue, saturation = to.saturation, brightness = to.brightness)
+        to.isPlain -> copy(ranges = ranges - range)
+        else -> copy(ranges = ranges + (range to to))
+    }
+
     fun level(channel: LevelChannel): LevelSet = levels[channel] ?: LevelSet()
 
     /** Whether the subject box matters for the result. */
@@ -128,18 +160,22 @@ data class PictureSettings(
         quarterTurns = (quarterTurns + if (mirrored) 3 else 1) % 4,
         crop = crop?.let { NormRect(1f - it.bottom, it.left, 1f - it.top, it.right) },
         subject = subject?.let { NormRect(1f - it.bottom, it.left, 1f - it.top, it.right) },
+        strokes = strokes.map { s -> s.moved { x, y -> 1f - y to x } },
     )
 
     fun flipped(): PictureSettings = copy(
         mirrored = !mirrored,
         crop = crop?.let { NormRect(1f - it.right, it.top, 1f - it.left, it.bottom) },
         subject = subject?.let { NormRect(1f - it.right, it.top, 1f - it.left, it.bottom) },
+        strokes = strokes.map { s -> s.moved { x, y -> 1f - x to y } },
     )
 
     /** The choices that change the picture itself; the rest only changes how it becomes stitches. */
     internal val pictureKey: PictureSettings get() = PictureSettings(
         quarterTurns, mirrored, crop, shape, widthStitches, brightness = brightness, contrast = contrast,
-        saturation = saturation, warmth = warmth, tint = tint, hue = hue, levels = levels, blur = blur,
+        saturation = saturation, warmth = warmth, tint = tint, hue = hue, levels = levels, ranges = ranges,
+        // Merging happens in the threads, so it leaves the picture as it is.
+        strokes = strokes.filter { it.kind != BrushKind.MERGE }.let { left -> if (left.all { it.kind == null }) emptyList() else left }, blur = blur,
         speckles = speckles, smoothAreas = smoothAreas, edgeStrength = edgeStrength, style = style,
         subject = if (usesSubject) subjectOrMiddle else null, background = background,
     )

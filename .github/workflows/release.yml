@@ -22,7 +22,7 @@ jobs:
     env:
       # Grows by one with every release, so Android treats each APK as an update.
       STITCHY_VERSION_CODE: ${{ github.run_number }}
-      STITCHY_VERSION_NAME: "2.2"
+      STITCHY_VERSION_NAME: "2.3"
     steps:
       - uses: actions/checkout@v5
 
