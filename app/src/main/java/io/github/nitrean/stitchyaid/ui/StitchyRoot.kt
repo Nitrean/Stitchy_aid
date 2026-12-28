@@ -15,6 +15,7 @@ import io.github.nitrean.stitchyaid.ui.chart.ChartLook
 import io.github.nitrean.stitchyaid.ui.chart.ChartScreen
 import io.github.nitrean.stitchyaid.ui.chart.LocalChartLook
 import io.github.nitrean.stitchyaid.ui.common.BusyDialog
+import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.common.NoticeDialog
 import io.github.nitrean.stitchyaid.ui.edit.EditScreen
 import io.github.nitrean.stitchyaid.ui.home.HomeScreen
@@ -64,5 +65,12 @@ fun StitchyRoot(vm: AppViewModel) {
     if (!s.seeingAsked) SeeingWelcome(s)
 
     vm.messages.busyText?.let { BusyDialog(it) }
+    vm.messages.question?.let { q ->
+        ConfirmDialog(
+            q.title, q.text, q.yes, q.no,
+            onConfirm = { vm.messages.question = null; q.onYes() },
+            onCancel = { vm.messages.question = null; q.onNo() },
+        )
+    }
     vm.messages.notice?.let { n -> NoticeDialog(n.title, n.text) { vm.messages.notice = null } }
 }

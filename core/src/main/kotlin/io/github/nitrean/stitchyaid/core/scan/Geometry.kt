@@ -2,11 +2,14 @@ package io.github.nitrean.stitchyaid.core.scan
 
 import io.github.nitrean.stitchyaid.core.image.RgbImage
 import kotlin.math.floor
+import kotlinx.serialization.Serializable
 
 /** A point measured in 0..1 of a picture's width and height. */
+@Serializable
 data class Pt(val x: Float, val y: Float)
 
 /** The four corners of the chart in a picture, in 0..1 of its width and height. */
+@Serializable
 data class Quad(val topLeft: Pt, val topRight: Pt, val bottomRight: Pt, val bottomLeft: Pt) {
     val corners: List<Pt> get() = listOf(topLeft, topRight, bottomRight, bottomLeft)
 

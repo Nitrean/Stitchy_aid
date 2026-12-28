@@ -1,5 +1,6 @@
 package io.github.nitrean.stitchyaid.core
 
+import java.io.ByteArrayOutputStream
 import io.github.nitrean.stitchyaid.core.io.Backup
 import io.github.nitrean.stitchyaid.core.io.FileKind
 import io.github.nitrean.stitchyaid.core.io.FormatDetector
@@ -76,30 +77,22 @@ class TrackingTest {
         assertEquals(100, month[(100 - java.time.LocalDate.ofEpochDay(100).withDayOfMonth(1).toEpochDay()).toInt()])
     }
 
-    @Test fun backupRoundTripAndMerge() {
+    @Test fun backupRoundTrip() {
         val p = knotted()
         val a = PatternImporter.newProject(p, 10L).copy(
             chartNotes = listOf(ChartNote(1, 2, "Change to 1 strand")),
             photos = listOf(ProgressPhoto("one.jpg", 5L)),
         )
         val b = PatternImporter.newProject(p, 20L)
-        val bytes = Backup.write(listOf(a, b), mapOf("${a.id}/one.jpg" to byteArrayOf(1, 2, 3)), 99L)
+        val bytes = ByteArrayOutputStream().also { out -> Backup.write(out, listOf(a, b), 99L) { id, _ -> if (id == a.id) byteArrayOf(1, 2, 3) else null } }.toByteArray()
         assertEquals(FileKind.BACKUP, FormatDetector.detect(bytes, "x.zip"))
         val r = PatternImporter.import(bytes, "Needlework.needlework")
         assertIs<ImportResult.Restore>(r)
         assertEquals(2, r.backup.projects.size)
-        assertEquals(listOf(1, 2, 3), r.backup.photos["${a.id}/one.jpg"]!!.map { it.toInt() })
+        val pictures = ArrayList<String>()
+        r.backup.forEachPhoto { id, file, data -> pictures += "$id/$file ${data.toList()}" }
+        assertEquals(listOf("${a.id}/one.jpg [1, 2, 3]"), pictures)
         assertEquals("Change to 1 strand", r.backup.projects.first { it.id == a.id }.chartNotes.single().text)
-
-        // Newer progress wins; older never overwrites.
-        val newerA = a.copy(updatedAt = 50L, doneCells = longArrayOf(1L))
-        val m = Backup.merge(listOf(newerA), r.backup.projects)
-        assertEquals(1, m.added)
-        assertEquals(0, m.updated)
-        assertEquals(50L, m.projects.first { it.id == a.id }.updatedAt)
-        val m2 = Backup.merge(listOf(a.copy(updatedAt = 1L)), listOf(newerA))
-        assertEquals(1, m2.updated)
-        assertEquals(1, m2.projects.single().photos.size)
     }
 
     @Test fun savedProjectKeepsItsIdSoItUpdates() {

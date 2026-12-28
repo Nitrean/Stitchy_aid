@@ -43,7 +43,7 @@ and shows the result.
 | Package | Job |
 |---|---|
 | `model` | `Pattern` (the chart, immutable), `Project` (a pattern + everything about stitching it), symbols. |
-| `io` | `FormatDetector` (what is this file, from its bytes), one reader per format, `PatternImporter` (the single entry point), `ProjectCodec` (project JSON), `Backup` (zip of projects + photos, and the merge rule). |
+| `io` | `FormatDetector` (what is this file, from its bytes), one reader per format, `PatternImporter` (the single entry point), `ProjectCodec` (project JSON), `Backup` (zip of projects + photos + sewing box and settings), `BackupMerge` (what opening one does), `AutoBackup` (when one is due, which old ones go), `Draft` (unfinished photos and scans). |
 | `pdf` | Reads a designer's PDF from what it draws: `GridFinder`, `PageReader`, `PageJoiner`, `PdfChartReader`. |
 | `scan`, and in `image` what it shares | The picture scanner: find the chart, straighten it, fix colours, read squares and part stitches, read the key. |
 | `image` | A photo becomes a pattern: `PictureSettings` (every choice), `PatternGenerator` (the only entry point), `ImageFilters`, `SubjectMask`, `ThreadChooser`, `ColourEdits`, `StitchTidy`, `SpecialStitches`. |
@@ -62,16 +62,16 @@ The app is layered. Each layer only calls the one below it; nothing calls upward
 |---|---|---|
 | Screens | `ui/<feature>/…Screen.kt`, `ui/common`, `ui/theme` | Compose only: draw state, turn taps into one controller call. No rules, no storage, no maths. |
 | Controllers | `ui/<feature>/…Controller.kt`, `ui/project/ProjectActions.kt`, `ui/app/Backups.kt` | One per feature. Holds that feature's screen state (`ChartSession`, `EditSession`, `ScanSession`) and its actions. Calls `core` for every rule and `ProjectStore` for every change. |
-| App services | `ui/app` | `Navigator` (back stack, last screen), `Messages` (notices, busy text), `DeviceFiles` (picked files, camera photos), `AppServices` (the bundle every controller gets). |
+| App services | `ui/app` | `Navigator` (back stack, last screen, last session), `Messages` (notices, questions, busy text), `DeviceFiles` (picked files, camera photos), `DraftKeeper` (keeps a photo or scan saved while it is open), `AppServices` (the bundle every controller gets). |
 | Composition root | `ui/AppViewModel.kt` | Makes the services and controllers once, wires "a screen was left" to its owner, reopens the last screen. No feature logic. |
-| Data | `data` | `ProjectStore` (the in-memory list, saves in order), `ProjectRepository` (one JSON file per project, atomic writes), `PhotoStore`, `AppSettings`, `ThreadInventory`, PDF and picture access. |
+| Data | `data` | `ProjectStore` (the in-memory list, saves in order), `ProjectRepository` (one JSON file per project, atomic writes), `PhotoStore`, `DraftStore` (unfinished work), `AutoBackups` and `BackupPlaces` (the automatic backup and where it goes), `AppSettings`, `ThreadInventory`, PDF and picture access. |
 | Rules | `core` | Everything that decides what is true (rule M1). |
 | Update | `update` | Self-update from GitHub Releases. |
 
 **Rule A1 (one owner).** Each piece of state has one owner: projects → `ProjectStore`; the
 screen stack → `Navigator`; the open chart → `StitchingController`; the open editor →
 `EditController`; the scanner → `ImportController`; the photo being turned into a pattern → `PictureController`
-(`PictureSession`); threads owned → `ThreadsController`;
+(`PictureSession`); saved photos and scans that aren't patterns yet → `DraftStore`; threads owned → `ThreadInventory`;
 notices → `Messages`. Anything else reads it from there.
 
 **Rule A3 (screens don't decide).** A screen never counts, filters or searches project or thread
@@ -90,7 +90,8 @@ fabric counts in `FabricCalculator.COUNTS`, "today" in `History.today`.
 * **`Project`** = id + pattern + progress + everything about stitching it: done bit sets for
   full, part, backstitch and knot stitches (by index), view, plan settings, daily history
   (stitches done by the end of each day + minutes), goal, notes on squares, photos,
-  `createdAt` / `updatedAt` / `finishedAt`.
+  `createdAt` / `updatedAt` / `finishedAt`, and `editedAt` / `layoutAt`: when the pattern was last
+  changed, and when squares last moved.
 
 **Invariants (rule D1).**
 * `cells.size == width × height`; every palette index used anywhere is in `palette.indices`.
@@ -98,6 +99,8 @@ fabric counts in `FabricCalculator.COUNTS`, "today" in `History.today`.
   part / backstitch / knot bits only below that list's size.
 * Indexes into `partials`, `backstitches` and `knots` only change inside `PatternEditor`,
   which re-maps the done bits in the same step.
+* A change that moves squares (mirror, rows, columns) also sets `layoutAt`: progress of two copies is
+  only combined square by square when it is the same in both.
 * Every change to a project gives it a new `updatedAt` (equality and backup merging use it).
 
 ### What "done" means (rule D2)
@@ -128,15 +131,28 @@ write to the repository or keep their own copy of a project.
 **Rule S2 (no Save button).** Changes save by themselves: stitching a moment after the last
 tap, everything else at once. Leaving the Stitcher, going to the background and installing an
 update all save first. Writes are atomic (temp file, then rename), so a flat battery can't
-leave half a project.
+leave half a project. A save that fails (a full device) is told, the work stays in memory, and it is
+tried again; the copy saved before is never lost.
 
 **Rule S3 (never lose progress).** Every edit keeps the progress of the squares that stay.
-Opening a backup adds new patterns and only replaces a pattern with a *newer* copy; photos and
-notes from both copies are kept. Deleting asks once, then is for good.
+Opening a backup adds new patterns; for a pattern that is here already, the stitches, notes and photos
+of **both** copies are put together (`BackupMerge`), whichever is newer. When squares have moved in one of them,
+the backup's copy becomes a pattern of its own. A pattern whose file is damaged is reported, with an
+offer to put it back from an automatic backup; the damaged file is put aside, not deleted. Deleting
+asks once, then is for good.
 
 **Rule S4 (folding is not an event).** Folding, unfolding or turning the device must not lose
 the person's place. The activity handles size changes itself (`configChanges`) and all state
 lives in the view model, so a fold just redraws.
+
+**Rule S5 (unfinished work is work).** A photo being turned into a pattern and a scan are saved as they
+change (`DraftKeeper` → `DraftStore`), and stay until a pattern is made of them or the person throws
+them away. A photo asked of the camera app is remembered on the device, because Android may close
+Needlework while the camera is open.
+
+**Rule S6 (a backup is one that opens).** Every backup is read back in full before it counts as saved, and
+an automatic one only takes the place of an older one after that. While a pattern here is damaged,
+no automatic backup is deleted. The app only ever deletes files it named itself (`AutoBackup.isOne`).
 
 ## 5. Flows
 
@@ -157,6 +173,16 @@ them. `PatternGenerator.prepare` does the slow picture work (turn, crop, levels,
 and is only done again when `PictureSettings.pictureKey` changes; `stitch` then picks threads, applies
 the person's colour changes, tidies stray stitches and adds special stitches. Both run in the background
 and an outdated run is cancelled. Nothing is saved until *Make the pattern*, which adds a normal project.
+
+**Automatic backup.** When the app is left and one is due (`AutoBackup.due`: a new day, or four hours
+on), WorkManager runs `AutoBackups.run` a moment later, also when Android has closed the app. It reads
+the saved files, stops when nothing changed, and writes to the picked folder, or else Download/Needlework
+(Android 10 and up, no permission needed) or the app's own storage (Android 8 and 9). A problem is told once, the
+next time the app opens.
+
+**Opening the app.** Opened by the person: Patterns, with `Navigator.session` as the first card. Closed by Android in
+the background and come back to (`AppViewModel.open`), or *Go straight back in* turned on: the same
+screen again. Files opened with Needlework wait for `AppServices.ready`, so they never meet a half-read list.
 
 **Fix or recolour.** Each tool calls one `PatternEditor` function; the result is saved at once
 and the previous project goes on the Undo stack.
@@ -182,24 +208,26 @@ Every feature, where its truth lives, who acts on it, and where it is shown and 
 | Fix or recolour, thread search | `edit.PatternEditor` (D1), `ThreadCatalog.search` | `EditController` | Fix or recolour | `EditorTest`, `ArchitectureRulesTest` |
 | Threads and skeins, short, to buy | `threads.ThreadUsage`, `LibraryLine.short`, `SkeinCalculator` | `ThreadsController` | Threads, Stitcher colour list | `ArchitectureRulesTest` |
 | Fabric size | `threads.FabricCalculator` | — | Project page, Fix or recolour | `CoreTest` |
-| Backup and share | `io.Backup` (newer wins) | `Backups` | Settings, project page | `CoreTest` |
+| Backup and share | `io.Backup`, `BackupMerge` (both copies count) | `Backups` | Settings, project page | `BackupTest`, `KeepingWorkTest` |
+| Automatic backup | `io.AutoBackup` | `data.AutoBackups`, `Backups` | Settings | `BackupTest`, `KeepingWorkTest` |
+| Unfinished photos and scans | `io.Draft` | `DraftStore`, `DraftKeeper` | Patterns | `BackupTest`, `KeepingWorkTest`, `ScreenTest.homeAfter…` |
 | Settings | — | `AppSettings` | Settings | `ScreenTest.settings` |
 | Easier to see | — | `AppSettings`, drawn by `StitchyTheme` and `ChartLook` | First open, Settings, Stitcher → Tools | `ScreenTest.…Big`, `stitcherEasierToSee` |
-| Reopen where I was | — | `Navigator.lastScreen`, `AppViewModel` | — | — |
+| Continue where I left off | `ViewState` (place, zoom, colour) | `Navigator.session`, `lastScreen`, `AppViewModel` | Patterns | `KeepingWorkTest`, `ScreenTest.homeAfter…` |
 | Self-update | — | `update.AppUpdater` | Patterns banner | — |
 
 ## 6. Screens and layout
 
 One activity, Compose only. Navigation is a back stack of `Screen`s in the view model, always
-starting at Patterns (`Screen.Home`); the system Back does the same as the on-screen Back. The app reopens on the
-screen it was last on.
+starting at Patterns (`Screen.Home`); the system Back does the same as the on-screen Back. Opening the
+app shows Patterns with what was last worked on first (see "Opening the app").
 
 There are four **main places** (`MainPlace`), always in view on the main screens; everything
 else opens from one of them and has Back:
 
 | Place | Screen | Opens |
 |---|---|---|
-| Patterns | `HomeScreen`: the last pattern with Continue, then the rest by `ProjectSummary.stage` | Pattern page |
+| Patterns | `HomeScreen`: what was last worked on with Continue, unfinished photos and scans, then the rest by `ProjectSummary.stage` | Pattern page |
 | Add | `AddScreen`: one tile per way to add a pattern (`AddWay`), then the free patterns | File picker, Scanner |
 | Threads | `LibraryScreen`: tabs All, To buy, My box | |
 | Settings | `SettingsScreen`: the groups in `SettingsSection` | One page per group |
@@ -314,7 +342,7 @@ Reviewed before any code was changed. What holds up, what doesn't, and what was 
 * The `core` / `app` split is the strongest part: all reading, marking, planning, editing and
   thread maths can be tested on a computer, which matters with no emulator to hand.
 * One store, atomic writes, edits as pure functions with Undo, and the newer-wins backup merge
-  together make "never lose progress" believable.
+  together make "never lose progress" believable. (Newer-wins turned out not to be enough: a copy that was only looked at is newer too. See rule S3.)
 * Handling size changes in the activity, with state in the view model, is the right call for a
   foldable that is opened and closed all day.
 

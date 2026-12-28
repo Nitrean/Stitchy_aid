@@ -23,7 +23,12 @@ import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
 import io.github.nitrean.stitchyaid.core.image.ColourEdit
 import io.github.nitrean.stitchyaid.core.image.EditKind
 import io.github.nitrean.stitchyaid.core.image.NormRect
+import io.github.nitrean.stitchyaid.core.image.PictureSettings
+import io.github.nitrean.stitchyaid.core.io.Draft
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
+import io.github.nitrean.stitchyaid.core.io.PictureDraft
+import io.github.nitrean.stitchyaid.core.io.ScanDraft
+import io.github.nitrean.stitchyaid.core.scan.Quad
 import io.github.nitrean.stitchyaid.core.model.DayProgress
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.progress.History
@@ -31,6 +36,7 @@ import io.github.nitrean.stitchyaid.core.progress.ProgressTracker
 import io.github.nitrean.stitchyaid.data.SquareSize
 import io.github.nitrean.stitchyaid.data.TextSize
 import io.github.nitrean.stitchyaid.data.ThemeChoice
+import io.github.nitrean.stitchyaid.ui.app.LastSession
 import io.github.nitrean.stitchyaid.ui.app.SettingsSection
 import io.github.nitrean.stitchyaid.ui.theme.StitchyTheme
 import io.github.nitrean.stitchyaid.ui.app.Screen
@@ -82,14 +88,14 @@ abstract class ScreenTest(private val sizeName: String) {
         }
         app.getSharedPreferences("navigation", 0).edit().clear().commit()
         app.getSharedPreferences("settings", 0).edit().clear().putBoolean("seeingAsked", true).commit()
-        vm = AppViewModel(app)
+        vm = AppViewModel(app).also { it.open(comingBack = false) }
         compose.setContent { StitchyTheme(vm.settings) { StitchyRoot(vm) } }
         // Loading reads files on a background thread and finishes on the main thread: keep the
         // main thread's queue moving while waiting, or the last step can sit there unrun.
         compose.waitUntil(60_000) {
             org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (!vm.store.loaded) Thread.sleep(20)
-            vm.store.loaded
+            if (!vm.opened) Thread.sleep(20)
+            vm.opened
         }
         compose.waitForIdle()
     }
@@ -147,6 +153,32 @@ abstract class ScreenTest(private val sizeName: String) {
         seeEverythingBig()
         for (place in listOf("Patterns", "Add", "Threads", "Settings")) shows(place)
         shoot("home-big")
+    }
+
+    @Test
+    fun homeAfterUnfinishedWork() {
+        val choices = PictureSettings()
+        runBlocking {
+            vm.drafts.save(Draft("scan", 1_760_000_000_000, scan = ScanDraft("Sampler page 2", listOf(ScanDraft.Shot("a", Quad.inset(0.1f))))))
+            vm.drafts.save(Draft("photo", 1_760_000_500_000, picture = PictureDraft("Pink flower", "a", choices)))
+        }
+        compose.runOnUiThread { vm.nav.working(LastSession.Kind.PHOTO, "photo") }
+        shows("Continue where you left off")
+        shows("Pink flower")
+        shows("Throw away")
+        shoot("home-unfinished")
+        seeEverythingBig()
+        shows("Continue where you left off")
+        shoot("home-unfinished-big")
+    }
+
+    @Test
+    fun homeAfterStitching() {
+        openStitcher()
+        compose.runOnUiThread { vm.stitching.session!!.highlight = 1; vm.nav.home() }
+        shows("Continue where you left off")
+        shows("only")
+        shoot("home-last-session")
     }
 
     @Test
@@ -457,11 +489,8 @@ abstract class ScreenTest(private val sizeName: String) {
         }
         compose.runOnUiThread { session.go(PictureStep.COLOURS); session.changing = 0 }
         shoot("photo-big-change")
-        // Leaving asks first, because the changes would be gone.
         compose.runOnUiThread { session.changing = -1 }
         tap("Back")
-        shows("Leave without making the pattern?")
-        tap("Leave")
         assertEquals(null, vm.pictures.session)
     }
 }

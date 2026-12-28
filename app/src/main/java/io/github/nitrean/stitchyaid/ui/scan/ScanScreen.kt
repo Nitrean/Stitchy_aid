@@ -1,6 +1,7 @@
 package io.github.nitrean.stitchyaid.ui.scan
 
 import android.content.ActivityNotFoundException
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -114,7 +115,8 @@ fun ScanScreen(vm: AppViewModel, session: ScanSession) {
         pickPdf = { pdfPicker.launch(arrayOf("application/pdf")) },
     )
 
-    AppScaffold(title = "Scan a pattern", onBack = vm.nav::back) {
+    BackHandler(onBack = vm.importing::leaveScan)
+    AppScaffold(title = "Scan a pattern", onBack = vm.importing::leaveScan) {
         if (session.shots.isEmpty()) {
             SourcePicker(actions)
             return@AppScaffold

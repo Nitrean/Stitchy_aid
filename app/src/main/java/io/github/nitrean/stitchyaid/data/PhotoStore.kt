@@ -17,29 +17,24 @@ class PhotoStore(private val dir: File) {
 
     fun file(projectId: String, name: String) = File(folder(projectId), safe(name))
 
-    /** Saves a picture as a JPEG and returns its file name, or null when it couldn't be read. */
+    /** Saves a picture as a JPEG and returns its file name, or null when it couldn't be read. Throws an IOException when there is no room for it. */
     suspend fun add(projectId: String, bytes: ByteArray, now: Long): String? = withContext(Dispatchers.IO) {
         val bitmap = decode(bytes) ?: return@withContext null
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
         val name = "photo-$now.jpg"
-        val f = file(projectId, name)
-        f.parentFile?.mkdirs()
-        f.writeBytes(out.toByteArray())
+        writeWhole(file(projectId, name), out.toByteArray())
         name
     }
 
-    /** Writes a picture that came in a backup, unchanged. */
-    suspend fun put(projectId: String, name: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
+    /** Writes a picture that came in a backup, unchanged. Call it off the main thread. */
+    fun put(projectId: String, name: String, bytes: ByteArray) {
         val f = file(projectId, name)
-        if (f.exists()) return@withContext
-        f.parentFile?.mkdirs()
-        f.writeBytes(bytes)
+        if (!f.exists()) writeWhole(f, bytes)
     }
 
-    suspend fun read(projectId: String, name: String): ByteArray? = withContext(Dispatchers.IO) {
-        runCatching { file(projectId, name).readBytes() }.getOrNull()
-    }
+    /** A picture's bytes, or null when it is gone. Call it off the main thread. */
+    fun read(projectId: String, name: String): ByteArray? = runCatching { file(projectId, name).readBytes() }.getOrNull()
 
     suspend fun delete(projectId: String, name: String) = withContext(Dispatchers.IO) { file(projectId, name).delete() }
 

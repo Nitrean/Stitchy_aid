@@ -90,15 +90,17 @@ class PictureSession(private val scope: CoroutineScope) {
     private var turnShown: Pair<Int, Boolean>? = null
     private var prepared: PreparedPicture? = null
 
-    fun start(image: RgbImage, name: String) {
+    /** Opens a picture, with the choices made earlier when there were any. */
+    fun start(image: RgbImage, name: String, choices: PictureSettings = PictureSettings.startFor(image), only: Set<String>? = null, at: PictureStep = PictureStep.CROP) {
         source = image
         title = name
-        settings = PictureSettings.startFor(image)
+        settings = choices
+        onlyThreads = only
         pictureSize = image.width to image.height
         undoStack.clear()
         turned = null; turnedKey = null; prepared = null
         wholeBitmap = null; filteredBitmap = null; patternBitmap = null; pattern = null
-        go(PictureStep.CROP)
+        go(at)
         refresh(wait = 0)
     }
 

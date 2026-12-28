@@ -5,6 +5,16 @@ Stitchy Aid). It is made for open foldable phones and tablets, and designed firs
 for stitchers over 60: big text, big buttons, high contrast, and it is always
 easy to go back.
 
+## Version 2.2
+
+Your work keeps itself safe, and is waiting when you come back.
+
+- **Automatic backup.** On every day you stitch, Needlework saves a backup by itself after you leave the app, and checks that it opens. It goes to Download, in the folder Needlework, where it stays even if the app is removed (on Android 8 and 9, pick a folder for that); or pick any folder you like. The last ones are kept, up to seven days. Settings → Backup shows when the last one was made, and puts one back.
+- **Continue where you left off.** Open the app and the first card is what you last worked on: the pattern at the same place and zoom with the same colour picked, a pattern you were fixing, or a photo or scan that wasn't a pattern yet. To skip the question: Settings → Stitching → Go straight back in.
+- **Unfinished photos and scans are kept** with every choice you made, until you make the pattern or throw them away.
+- **Opening a backup never takes work away.** Stitches, notes and photos of both copies are put together. A backup may now be any size, and holds your sewing box and settings too.
+- **Told in time.** If the device is full and your work can't be saved, or a pattern's file is damaged, Needlework says so, and offers to put the pattern back from the automatic backup.
+
 ## Version 2.1
 
 Turn a photo, drawing or painting into a pattern: Add → Turn a photo into a pattern.

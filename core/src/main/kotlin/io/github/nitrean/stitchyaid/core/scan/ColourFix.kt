@@ -5,11 +5,13 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.serialization.Serializable
 
 /**
  * Colour fixes for a photo of a chart. Cameras tint paper yellow or blue and
  * make colours duller or brighter; these settings undo that.
  */
+@Serializable
 data class ColourSettings(
     /** 0..1: how strongly the paper is made white (this also takes out most colour tint). */
     val cleanPaper: Float = 0.8f,

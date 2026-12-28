@@ -5,9 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.nitrean.stitchyaid.core.demo.DemoPatterns
+import io.github.nitrean.stitchyaid.core.io.Backup
+import io.github.nitrean.stitchyaid.core.io.Draft
 import io.github.nitrean.stitchyaid.core.io.FileKind
 import io.github.nitrean.stitchyaid.core.io.ImportResult
 import io.github.nitrean.stitchyaid.core.io.PatternImporter
+import io.github.nitrean.stitchyaid.core.io.PatternReadException
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.core.model.SymbolMask
@@ -16,6 +19,8 @@ import io.github.nitrean.stitchyaid.data.ImageLoader
 import io.github.nitrean.stitchyaid.data.PdfVector
 import io.github.nitrean.stitchyaid.ui.app.AppServices
 import io.github.nitrean.stitchyaid.ui.app.Backups
+import io.github.nitrean.stitchyaid.ui.app.DraftKeeper
+import io.github.nitrean.stitchyaid.ui.app.LastSession
 import io.github.nitrean.stitchyaid.ui.app.Notice
 import io.github.nitrean.stitchyaid.ui.app.Screen
 import io.github.nitrean.stitchyaid.ui.scan.ScanSession
@@ -40,24 +45,74 @@ class ImportController(private val s: AppServices, private val backups: Backups)
     var scan by mutableStateOf<ScanSession?>(null)
         private set
 
-    /** The scanner is being left. */
+    /** Keeps the scan in [scan] saved until a pattern is made of it. */
+    private var keeper: DraftKeeper? = null
+
+    /** The scanner is being left; the scan stays, to continue from Patterns. */
     fun closeScan() {
+        keeper?.close()
+        keeper = null
         scan?.dispose()
         scan = null
     }
 
+    /** Back from the scanner: to Patterns when there is a scan to continue, so it's clear where it went. */
+    fun leaveScan() { if (keeper?.hasWork == true) nav.home() else nav.back() }
+
+    /** Saves the scan as it is now: the app is going to the background. */
+    fun saveNow() { keeper?.saveNow() }
+
     fun openScanner() {
-        scan?.dispose()
-        scan = ScanSession(app, scope)
-        if (nav.current is Screen.Add) nav.dropTop()
-        nav.navigate(Screen.Scan)
+        val (session, keep) = newScan(null)
+        keep.start()
+        show(session, keep)
     }
+
+    private fun newScan(id: String?): Pair<ScanSession, DraftKeeper> {
+        lateinit var session: ScanSession
+        val state = { draftId: String -> session.draft()?.let { Draft(draftId, 0L, scan = it) } }
+        val keep = if (id == null) DraftKeeper(s, LastSession.Kind.SCAN, state = state) else DraftKeeper(s, LastSession.Kind.SCAN, id, state)
+        session = ScanSession(app, scope, keep::keep, keep::drop)
+        return session to keep
+    }
+
+    private fun show(session: ScanSession, keep: DraftKeeper) {
+        closeScan()
+        scan = session
+        keeper = keep
+        if (nav.current is Screen.Add) nav.dropTop()
+        if (nav.current != Screen.Scan) nav.navigate(Screen.Scan)
+    }
+
+    /** Carries on with a scan left earlier. */
+    suspend fun resume(draft: Draft) {
+        val work = draft.scan ?: return
+        val (session, keep) = newScan(draft.id)
+        val opened = messages.busy("Opening your scan…") { session.resume(work) { s.drafts.readFile(draft.id, it) } }
+        if (!opened) {
+            session.dispose()
+            messages.tell("Couldn't open the scan", "Its pictures could not be read any more. You can throw it away on the Patterns screen.")
+            return
+        }
+        show(session, keep)
+        keep.start()
+    }
+
+    /** The picture turned out not to be a chart, and goes on as a photo: the scan itself isn't needed any more. */
+    fun dropScan() {
+        val done = keeper
+        nav.back() // leave the scanner
+        scope.launch { done?.discard() }
+    }
+
     // ---- Import -----------------------------------------------------------
 
     fun importFile(uri: Uri) {
         scope.launch {
             messages.busyText = "Opening your pattern…"
             try {
+                s.ready.await()
+                if (Backup.isBackup(files.start(uri))) { openBackup(uri); return@launch }
                 val (bytes, name) = files.read(uri)
                 if (bytes == null) {
                     messages.notice = Notice("Couldn't open the file", "This file could not be opened. It may be too large, or it was moved.")
@@ -80,6 +135,15 @@ class ImportController(private val s: AppServices, private val backups: Backups)
             } finally {
                 messages.busyText = null
             }
+        }
+    }
+
+    /** Backups are read straight from the file, which may be larger than fits in memory. */
+    private suspend fun openBackup(uri: Uri) {
+        try {
+            backups.restore(withContext(Dispatchers.IO) { Backup.read { files.open(uri) } })
+        } catch (e: PatternReadException) {
+            messages.notice = Notice("Couldn't open the backup", e.message.orEmpty())
         }
     }
 
@@ -151,11 +215,12 @@ class ImportController(private val s: AppServices, private val backups: Backups)
         return pattern to read.report.summary() + symbolsNote
     }
 
-    /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
-    suspend fun addProject(new: Project) {
+    /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. False when it isn't saved yet, because the device is full. */
+    suspend fun addProject(new: Project): Boolean {
         val project = new.copy(plan = new.plan.copy(strategy = settings.defaultStrategy))
-        store.putNow(project)
+        val saved = store.putNow(project)
         nav.openProject(project.id)
+        return saved
     }
 
     /** Adds one of the patterns that come with the app and opens it. */
@@ -169,19 +234,28 @@ class ImportController(private val s: AppServices, private val backups: Backups)
     // ---- Pattern scanner ------------------------------------------------------
 
     /** A file for the camera app to save the next photo in. */
-    fun newCameraUri(): Uri = files.newCameraUri()
+    fun newCameraUri(): Uri = files.newCameraUri(PHOTO_FOR_SCAN + keeper?.takeIf { it.hasWork }?.id.orEmpty())
 
     fun noCamera() {
         messages.notice = Notice("No camera app", "This device has no camera app Needlework can use. Take the photo with another app, then use \"Add a picture\".")
     }
 
     fun cameraShotTaken(ok: Boolean) {
-        if (!files.waitingForCamera) return
+        if (files.waitingFor?.startsWith(PHOTO_FOR_SCAN) != true) return
         scope.launch {
             val bytes = files.takeCameraPhoto(ok)
             if (bytes == null) { if (ok) messages.notice = Notice("Couldn't read the photo", "The photo could not be read. Please try again.") }
             else scanPictureBytes(bytes)
         }
+    }
+
+    /** The app was closed while the camera was open for a scan: opens that scan again and adds the photo. False when it isn't for a scan. */
+    suspend fun recoverShot(): Boolean {
+        val id = files.waitingFor?.takeIf { it.startsWith(PHOTO_FOR_SCAN) }?.removePrefix(PHOTO_FOR_SCAN) ?: return false
+        s.drafts[id]?.let { resume(it) }
+        if (scan == null) openScanner()
+        cameraShotTaken(true)
+        return true
     }
 
     fun scanAddPictures(uris: List<Uri>) {
@@ -248,12 +322,15 @@ class ImportController(private val s: AppServices, private val backups: Backups)
         val result = session.result ?: return
         scope.launch {
             val pattern = result.pattern.copy(title = session.title.ifBlank { "Scanned pattern" })
+            val done = keeper
             nav.back() // leave the scanner
-            addProject(PatternImporter.newProject(pattern, System.currentTimeMillis(), pattern.title))
+            if (addProject(PatternImporter.newProject(pattern, System.currentTimeMillis(), pattern.title))) done?.discard()
         }
     }
 
     companion object {
         private const val SYMBOL_SAMPLE_PX = 64
+        /** Before the id of the scan, as what a camera photo is for. */
+        private const val PHOTO_FOR_SCAN = "scan:"
     }
 }

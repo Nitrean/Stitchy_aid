@@ -8,6 +8,7 @@ import io.github.nitrean.stitchyaid.core.edit.PatternEditor
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.ui.app.AppServices
+import io.github.nitrean.stitchyaid.ui.app.LastSession
 import io.github.nitrean.stitchyaid.ui.app.Screen
 import io.github.nitrean.stitchyaid.ui.chart.ChartSession
 
@@ -34,6 +35,7 @@ class EditController(private val s: AppServices) {
         if (nav.current is Screen.Chart) nav.back()
         session = EditSession(p)
         nav.navigate(Screen.Edit(id))
+        nav.working(LastSession.Kind.FIXING, id)
     }
 
     /** Makes one change to the pattern being fixed, saves it, and remembers it for Undo. */
@@ -52,7 +54,9 @@ class EditController(private val s: AppServices) {
         val e = session ?: return
         val before = e.undo.removeLastOrNull() ?: return
         e.canUndo = e.undo.isNotEmpty()
-        setEdited(e, before.copy(updatedAt = System.currentTimeMillis()))
+        // Taking a change back is a change too, so an older backup doesn't bring it in again.
+        val now = System.currentTimeMillis()
+        setEdited(e, before.copy(updatedAt = now, editedAt = now))
     }
 
     private fun setEdited(e: EditSession, p: Project) {

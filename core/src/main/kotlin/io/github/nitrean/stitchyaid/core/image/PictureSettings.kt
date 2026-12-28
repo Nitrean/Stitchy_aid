@@ -3,6 +3,7 @@ package io.github.nitrean.stitchyaid.core.image
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.serialization.Serializable
 
 /** Ready-made looks for a picture. Each is a combination of the filters in [ImageFilters]. */
 enum class PictureStyle(val label: String) {
@@ -32,6 +33,7 @@ enum class CropShape(val label: String) { RECTANGLE("Rectangle"), OVAL("Oval") }
 enum class DotStitch(val label: String) { NONE("No"), KNOTS("French knots"), BEADS("Beads") }
 
 /** One set of levels. [dark] and [light] are 0..1 of the picture's range, [middle] -1 (darker) to 1 (lighter). */
+@Serializable
 data class LevelSet(val dark: Float = 0f, val middle: Float = 0f, val light: Float = 1f) {
     val isPlain: Boolean get() = dark <= 0f && middle == 0f && light >= 1f
 
@@ -50,9 +52,11 @@ enum class EditKind { SWAP, LEAVE_OUT, UNSTITCHED }
  * relatives move along), leave it out (the closest other thread takes over), or don't stitch it.
  * Kept by thread number, so it still holds after another slider has been moved.
  */
+@Serializable
 data class ColourEdit(val kind: EditKind, val from: String, val to: String = "", val shades: Boolean = false)
 
 /** Every choice when turning a picture into a pattern. The defaults give a good first result for most photos. */
+@Serializable
 data class PictureSettings(
     // The picture's shape. Turning and mirroring come first, so the crop box is on the turned picture.
     val quarterTurns: Int = 0,
