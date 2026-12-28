@@ -51,6 +51,10 @@ object ThreadUsage {
     /** The shopping list: threads ticked as needed, and threads that are short. */
     fun toBuy(lines: List<LibraryLine>, needed: Set<String>): List<LibraryLine> = lines.filter { it.key in needed || it.short }
 
+    /** The DMC numbers of the threads that are in the sewing box ([owned] is skeins by [key]). */
+    fun ownedCodes(owned: Map<String, Int>): Set<String> =
+        ThreadCatalog.DMC.threads.filter { (owned[key(it)] ?: 0) > 0 }.map { it.code }.toSet()
+
     fun key(t: ThreadColor) = "${t.brand.uppercase()}|${t.code.uppercase()}"
 
     fun forProject(project: Project): List<ThreadNeed> {

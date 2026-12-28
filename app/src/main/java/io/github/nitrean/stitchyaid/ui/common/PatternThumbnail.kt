@@ -28,8 +28,8 @@ import io.github.nitrean.stitchyaid.core.color.ColorMath
 import io.github.nitrean.stitchyaid.core.model.Pattern
 import io.github.nitrean.stitchyaid.core.progress.CellSet
 
-/** One pixel per stitch. Done stitches show in full colour; with [done] set, the rest are faded. */
-fun patternBitmap(p: Pattern, done: LongArray? = null): Bitmap {
+/** One pixel per stitch. Done stitches show in full colour; with [done] set, the rest are faded ([doneParts]: the same for part stitches). */
+fun patternBitmap(p: Pattern, done: LongArray? = null, doneParts: LongArray? = null): Bitmap {
     val set = done?.let { CellSet(it) }
     val fabric = 0xFF000000.toInt() or p.fabricColor
     val px = IntArray(p.width * p.height) { i ->
@@ -40,15 +40,29 @@ fun patternBitmap(p: Pattern, done: LongArray? = null): Bitmap {
             else -> 0xFF000000.toInt() or ColorMath.tint(p.palette[c].thread.rgb, 0.6f)
         }
     }
+    // Squares with only part stitches: the colour of the first, lighter for a half stitch that lets the fabric show.
+    val partsDone = doneParts?.let { CellSet(it) }
+    val seen = HashSet<Int>()
+    p.partials.forEachIndexed { n, s ->
+        val i = s.y * p.width + s.x
+        if (i !in px.indices || p.cells[i] >= 0) return@forEachIndexed
+        val alone = seen.add(i)
+        if (!alone) { if (s.color == p.partials[n - 1].color) px[i] = 0xFF000000.toInt() or shade(p, s.color, done == null || partsDone?.contains(n) == true); return@forEachIndexed }
+        val rgb = shade(p, s.color, done == null || partsDone?.contains(n) == true)
+        fun mix(shift: Int) = (((rgb shr shift) and 0xFF) * 6 + ((p.fabricColor shr shift) and 0xFF) * 4) / 10
+        px[i] = 0xFF000000.toInt() or ColorMath.rgb(mix(16), mix(8), mix(0))
+    }
     val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
     bmp.setPixels(px, 0, p.width, 0, 0, p.width, p.height)
     return bmp
 }
 
+private fun shade(p: Pattern, color: Int, done: Boolean): Int = p.palette[color].thread.rgb.let { if (done) it else ColorMath.tint(it, 0.6f) }
+
 /** A picture of a pattern on a quiet background, for tiles. */
 @Composable
-fun PatternThumbnail(p: Pattern, key: Any, done: LongArray? = null, height: Dp = 160.dp) {
-    val image = remember(key) { patternBitmap(p, done).asImageBitmap() }
+fun PatternThumbnail(p: Pattern, key: Any, done: LongArray? = null, doneParts: LongArray? = null, height: Dp = 160.dp) {
+    val image = remember(key) { patternBitmap(p, done, doneParts).asImageBitmap() }
     Box(
         Modifier
             .fillMaxWidth()

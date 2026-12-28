@@ -5,12 +5,14 @@ that breaks a rule here either fixes the code or updates this document in the sa
 
 ## 1. What the app is (and isn't)
 
-Needlework helps people **stitch a cross stitch pattern they already have**:
+Needlework helps people **stitch a cross stitch pattern they already have**, or one made from
+a picture of their own:
 
 1. **Read** a pattern: OXS, Pattern Maker (.xsd), PCStitch 5–7 (.pat), colour-grid CSV,
    a designer's PDF, or a photo / scan of a paper chart.
 2. **Stitch** it: mark stitches done, follow a plan, keep progress, time and history.
 3. **Fix or recolour** it: put right what a reader got wrong, or swap threads.
+4. **Turn a photo or drawing into a pattern**, in real DMC threads.
 
 It is **not** a design program (no blank canvas, no drawing from scratch) and it does **not**
 save patterns in other programs' formats. The only files it writes are its own backups.
@@ -43,12 +45,13 @@ and shows the result.
 | `model` | `Pattern` (the chart, immutable), `Project` (a pattern + everything about stitching it), symbols. |
 | `io` | `FormatDetector` (what is this file, from its bytes), one reader per format, `PatternImporter` (the single entry point), `ProjectCodec` (project JSON), `Backup` (zip of projects + photos, and the merge rule). |
 | `pdf` | Reads a designer's PDF from what it draws: `GridFinder`, `PageReader`, `PageJoiner`, `PdfChartReader`. |
-| `scan`, `image` | The picture scanner: find the chart, straighten it, fix colours, read squares and part stitches, read the key. |
+| `scan`, and in `image` what it shares | The picture scanner: find the chart, straighten it, fix colours, read squares and part stitches, read the key. |
+| `image` | A photo becomes a pattern: `PictureSettings` (every choice), `PatternGenerator` (the only entry point), `ImageFilters`, `SubjectMask`, `ThreadChooser`, `ColourEdits`, `StitchTidy`, `SpecialStitches`. |
 | `color` | Colour maths (Lab, ΔE2000). |
 | `progress` | `CellSet` (bit set), `ProgressTracker` (marking + undo/redo), `StitchHits` (what a tap or swipe hits), `History` (daily totals, time, pace, streaks, goals). |
 | `plan` | `StitchPlanner` (the order to stitch in), `Parking` (working areas and where threads wait). |
 | `edit` | `PatternEditor`: every fix-or-recolour change as a pure function `Project -> Project`. |
-| `threads` | DMC catalogue, skeins per colour (`ThreadUsage`, `SkeinCalculator`), fabric size (`FabricCalculator`). |
+| `threads` | DMC catalogue, colour families (`ThreadFamily`), skeins per colour (`ThreadUsage`, `SkeinCalculator`), fabric size (`FabricCalculator`). |
 | `demo` | The free patterns that ship with the app (original designs). |
 
 ### App packages and layers
@@ -67,7 +70,8 @@ The app is layered. Each layer only calls the one below it; nothing calls upward
 
 **Rule A1 (one owner).** Each piece of state has one owner: projects → `ProjectStore`; the
 screen stack → `Navigator`; the open chart → `StitchingController`; the open editor →
-`EditController`; the scanner → `ImportController`; threads owned → `ThreadsController`;
+`EditController`; the scanner → `ImportController`; the photo being turned into a pattern → `PictureController`
+(`PictureSession`); threads owned → `ThreadsController`;
 notices → `Messages`. Anything else reads it from there.
 
 **Rule A3 (screens don't decide).** A screen never counts, filters or searches project or thread
@@ -148,6 +152,12 @@ marks everything along it as one step. The plan, parking spots and cheers are wo
 from the tracker after each change. A timer counts while the Stitcher is on screen and stops
 itself after 20 minutes without a touch; whole minutes go into the history.
 
+**Photo to pattern.** The person's choices are one immutable `PictureSettings`; Undo steps back through
+them. `PatternGenerator.prepare` does the slow picture work (turn, crop, levels, blur, look, background)
+and is only done again when `PictureSettings.pictureKey` changes; `stitch` then picks threads, applies
+the person's colour changes, tidies stray stitches and adds special stitches. Both run in the background
+and an outdated run is cancelled. Nothing is saved until *Make the pattern*, which adds a normal project.
+
 **Fix or recolour.** Each tool calls one `PatternEditor` function; the result is saved at once
 and the previous project goes on the Undo stack.
 
@@ -160,6 +170,7 @@ Every feature, where its truth lives, who acts on it, and where it is shown and 
 | Open a pattern file | `io.PatternImporter`, `FormatDetector`, readers | `ImportController.importFile` | Add a pattern, open-with | `CoreTest`, `PcStitchTest`, … |
 | Read a designer PDF | `pdf.PdfChartReader` | `ImportController` | Add a pattern | `PdfChartTest` |
 | Scan a picture | `scan.*`, `image.*` | `ImportController` + `ScanSession` | Scanner | `ScannerTest`, `ScreenTest.scanner` |
+| Turn a photo into a pattern | `image.PatternGenerator`, `PictureSettings` | `PictureController` + `PictureSession` | My photo | `PictureTest`, `ScreenTest.photo…` |
 | Free patterns | `demo.DemoPatterns` | `ImportController.addDemo` | Add a pattern | `ScreenTest.addPattern` |
 | Mark stitches, show stitch types | `progress.StitchHits`, `ProgressTracker`, `StitchFilter.presentIn` | `StitchingController.tap/swipeCells/undo` | Stitcher | `TrackingTest`, `ScreenTest.marking` |
 | Progress figures | `progress.ProjectSummary` (D2) | — | Patterns, pattern page, Stitcher | `ArchitectureRulesTest` |
@@ -199,6 +210,7 @@ else opens from one of them and has Back:
 | Stitcher (panes Colours, Plan, Tools) | Pattern page and Patterns → Continue stitching |
 | Fix or recolour (tool row; tabs Colours, Rows, Pattern) | Pattern page → Details |
 | Scanner (tabs for its four steps) | Add → Scan, or a picture / scanned PDF |
+| My photo (tabs Crop, Picture, Colours, Stitches; Make the pattern always in view) | Add → Turn a photo into a pattern, or the Scanner when the picture is not a chart |
 
 `Navigator.go(place)` switches place; `openAdd()`, `openLibrary(projectId)` and
 `openSettings(section)` open a place, the last two also on top of an open pattern, so Back returns

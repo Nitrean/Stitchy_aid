@@ -98,7 +98,7 @@ fun FullScreenPreview(image: ImageBitmap, title: String, onClose: () -> Unit, pi
 
 /** Full screen view of a pattern, done stitches in full colour and the rest faded. */
 @Composable
-fun PatternPreview(p: Pattern, key: Any, done: LongArray?, onClose: () -> Unit) {
-    val image = remember(key) { patternBitmap(p, done).asImageBitmap() }
+fun PatternPreview(p: Pattern, key: Any, done: LongArray?, doneParts: LongArray?, onClose: () -> Unit) {
+    val image = remember(key) { patternBitmap(p, done, doneParts).asImageBitmap() }
     FullScreenPreview(image, p.title, onClose)
 }

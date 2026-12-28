@@ -18,6 +18,8 @@ sealed interface Screen {
     data class Library(val projectId: String? = null) : Screen
     /** The pattern scanner: photos, pictures or a PDF of an existing pattern. */
     data object Scan : Screen
+    /** A photo or drawing being turned into a pattern. */
+    data object Picture : Screen
     /** Fix or recolour: correct a pattern that was read wrongly, or use other threads. */
     data class Edit(val projectId: String) : Screen
 }
@@ -121,7 +123,7 @@ class Navigator(private val prefs: SharedPreferences) {
 
     private fun remember(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.Add, Screen.Scan -> "home"
+            Screen.Home, Screen.Add, Screen.Scan, Screen.Picture -> "home"
             is Screen.Settings -> "settings"
             is Screen.Library -> "library"
             is Screen.Project -> "project:${screen.projectId}"

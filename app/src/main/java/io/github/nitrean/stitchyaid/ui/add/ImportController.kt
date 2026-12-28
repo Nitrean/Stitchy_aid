@@ -152,7 +152,7 @@ class ImportController(private val s: AppServices, private val backups: Backups)
     }
 
     /** Saves a new pattern, planned the way the stitcher last chose, and shows its project page. */
-    private suspend fun addProject(new: Project) {
+    suspend fun addProject(new: Project) {
         val project = new.copy(plan = new.plan.copy(strategy = settings.defaultStrategy))
         store.putNow(project)
         nav.openProject(project.id)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Icon
@@ -60,6 +61,7 @@ fun AddScreen(vm: AppViewModel) {
     val ways = listOf(
         AddWay("Open a file", "A PDF or pattern file on this device", Icons.Filled.FileOpen) { picker.launch(arrayOf("*/*")) },
         AddWay("Scan a paper pattern", "With the camera, or from pictures of the chart", Icons.Filled.DocumentScanner) { vm.importing.openScanner() },
+        AddWay("Turn a photo into a pattern", "Any picture, with real thread colours", Icons.Filled.AddPhotoAlternate) { vm.pictures.open() },
     )
     MainScaffold(vm.nav, "Add a pattern") {
         BoxWithConstraints(Modifier.fillMaxSize()) {

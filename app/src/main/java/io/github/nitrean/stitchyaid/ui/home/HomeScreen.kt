@@ -135,12 +135,12 @@ private fun ContinueCard(p: Project, stats: ProjectSummary, wide: Boolean, onOpe
         }
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(0.45f)) { PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 200.dp) }
+                Box(Modifier.weight(0.45f)) { PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, doneParts = p.donePartials, height = 200.dp) }
                 Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(16.dp)) { words(); button() }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 180.dp)
+                PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, doneParts = p.donePartials, height = 180.dp)
                 words()
                 button()
             }
@@ -176,7 +176,7 @@ fun ThinProgress(fraction: Float, modifier: Modifier = Modifier) {
 private fun ProjectTile(p: Project, stats: ProjectSummary, onOpen: () -> Unit) {
     Panel(onClick = onOpen, modifier = Modifier.fillMaxWidth(), padding = 12.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 130.dp)
+            PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, doneParts = p.donePartials, height = 130.dp)
             Text(p.pattern.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (stats.stage == Stage.STITCHING) ThinProgress(stats.fraction)
             Text(toGoText(stats), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -189,7 +189,7 @@ private fun ProjectTile(p: Project, stats: ProjectSummary, onOpen: () -> Unit) {
 private fun ProjectRow(p: Project, stats: ProjectSummary, onOpen: () -> Unit) {
     Panel(onClick = onOpen, modifier = Modifier.fillMaxWidth(), padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.width(104.dp)) { PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, height = 84.dp) }
+            Box(Modifier.width(104.dp)) { PatternThumbnail(p.pattern, key = p.id to p.updatedAt, done = p.doneCells, doneParts = p.donePartials, height = 84.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(p.pattern.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (stats.stage == Stage.STITCHING) ThinProgress(stats.fraction)

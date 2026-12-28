@@ -118,9 +118,9 @@ fun AppScaffold(
                     Spacer(Modifier.width(8.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        title, style = MaterialTheme.typography.titleLarge, maxLines = if (subtitle == null) 2 else 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
+                    TitleText(
+                        title, maxLines = if (subtitle == null) 2 else 1,
+                        modifier = Modifier.semantics { heading() },
                     )
                     if (subtitle != null) Text(
                         subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -132,6 +132,24 @@ fun AppScaffold(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
+    }
+}
+
+/** A title that gets a little smaller when its longest word is wider than the room there is, so no word is broken in two. */
+@Composable
+private fun TitleText(title: String, maxLines: Int, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleLarge
+    BoxWithConstraints {
+        val fitted = remember(title, style, constraints.maxWidth) {
+            val words = title.split(' ')
+            var s = style
+            while (s.fontSize.value > 16f && words.any { measurer.measure(it, s, maxLines = 1, softWrap = false).size.width > constraints.maxWidth }) {
+                s = s.copy(fontSize = (s.fontSize.value - 1f).sp)
+            }
+            s
+        }
+        Text(title, style = fitted, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
     }
 }
 
