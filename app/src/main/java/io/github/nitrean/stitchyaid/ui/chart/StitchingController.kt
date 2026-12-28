@@ -24,6 +24,7 @@ import io.github.nitrean.stitchyaid.core.progress.StitchKind
 import io.github.nitrean.stitchyaid.core.threads.ThreadNeed
 import io.github.nitrean.stitchyaid.core.threads.ThreadUsage
 import io.github.nitrean.stitchyaid.ui.app.AppServices
+import io.github.nitrean.stitchyaid.ui.app.LastSession
 import io.github.nitrean.stitchyaid.ui.app.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,6 +61,7 @@ class StitchingController(private val s: AppServices) {
             c.showParking = settings.showParking
         }
         nav.navigate(Screen.Chart(id))
+        nav.working(LastSession.Kind.STITCHING, id)
     }
 
     // ---- Stitching --------------------------------------------------------
@@ -389,14 +391,15 @@ class StitchingController(private val s: AppServices) {
 
     fun saveNow(flushTime: Boolean = false) {
         val c = session ?: return
-        if (!dirty) return
+        val view = c.view.copy(highlight = c.highlight, hiddenTypes = StitchFilter.entries.filter { it !in c.visibleTypes })
+        if (!dirty && view == c.project.view) return
         dirty = false
         val now = System.currentTimeMillis()
         val today = History.today(now)
         // Whole minutes of stitching time go into the history; the rest waits (or is rounded when leaving).
         val minutes = if (flushTime) (c.unsavedSeconds + 30) / 60 else c.unsavedSeconds / 60
         c.unsavedSeconds = if (flushTime) 0 else c.unsavedSeconds - minutes * 60
-        val written = c.tracker.writeTo(c.project.copy(view = c.view, plan = c.planSettings), now)
+        val written = c.tracker.writeTo(c.project.copy(view = view, plan = c.planSettings), now)
         val finished = c.tracker.everythingDone
         val updated = written.copy(
             history = History.record(written.history, today, c.tracker.doneStitches, minutes),
@@ -452,7 +455,10 @@ class ChartSession(project: Project) {
         internal set
 
     /** Palette index of the colour shown on its own, or -1 for all colours. */
-    var highlight by mutableIntStateOf(-1)
+    var highlight by mutableIntStateOf(
+        // As it was left, unless that colour has been finished or taken out of the pattern since.
+        project.view.highlight.takeIf { c -> c in project.pattern.palette.indices && !tracker.colorProgress(c).isFinished } ?: -1,
+    )
 
     /** When locked, resting a hand on the screen cannot move or zoom the chart. */
     var locked by mutableStateOf(false)
@@ -498,9 +504,10 @@ class ChartSession(project: Project) {
         internal set
     var showParking by mutableStateOf(true)
 
-    /** Only this type of stitch is shown bright and can be marked, so small stitches are easy to hit. */
     /** The stitch types shown on the chart; the others are hidden and can't be marked. */
-    var visibleTypes by mutableStateOf(StitchFilter.EVERY)
+    var visibleTypes by mutableStateOf(
+        (StitchFilter.EVERY - project.view.hiddenTypes.toSet()).takeIf { shown -> StitchFilter.presentIn(project.pattern).any { it in shown } } ?: StitchFilter.EVERY,
+    )
 
     /** "Well done" for a finished pattern (big) or a finished colour (small), or null. */
     var cheer by mutableStateOf<Cheer?>(null)

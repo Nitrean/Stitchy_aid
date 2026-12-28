@@ -13,6 +13,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /** How the chart shows its stitches. */
 enum class ChartStyle(val label: String) {
@@ -25,6 +26,7 @@ enum class ChartStyle(val label: String) {
 /** One photo or PDF page and where the chart is on it. */
 class Shot(val image: RgbImage, val quad: Quad)
 
+@Serializable
 data class ScanSettings(
     val across: Int = 0,
     val down: Int = 0,

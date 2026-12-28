@@ -24,7 +24,7 @@ android {
         targetSdk = 35
         // CI passes a growing build number so each release counts as an update.
         versionCode = System.getenv("STITCHY_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "2.1"
+        versionName = System.getenv("STITCHY_VERSION_NAME") ?: "2.2"
     }
 
     // One shared key, kept in the repo, so every build (local or CI) is signed the
@@ -96,6 +96,8 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.core:core-ktx:1.15.0")
+    // Runs the automatic backup after the app is left, even when Android has closed it.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // Reads the text of PDF patterns, to find their colour key (Apache 2.0).
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")

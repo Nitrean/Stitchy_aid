@@ -1,5 +1,6 @@
 package io.github.nitrean.stitchyaid.core.model
 
+import io.github.nitrean.stitchyaid.core.progress.StitchFilter
 import kotlinx.serialization.Serializable
 
 /** Everything saved about one pattern the person is stitching. */
@@ -38,6 +39,10 @@ data class Project(
     val chartNotes: List<ChartNote> = emptyList(),
     /** Progress photos, oldest first. The pictures themselves are files kept next to the project. */
     val photos: List<ProgressPhoto> = emptyList(),
+    /** When the pattern itself was last fixed or recoloured (milliseconds), or 0 for never. */
+    val editedAt: Long = 0L,
+    /** When squares last moved (mirrored, or rows or columns added or removed): progress can only be combined with a copy that has the same value. */
+    val layoutAt: Long = 0L,
 ) {
     override fun equals(other: Any?): Boolean = other is Project && other.id == id && other.updatedAt == updatedAt
     override fun hashCode(): Int = id.hashCode() * 31 + updatedAt.hashCode()
@@ -52,6 +57,10 @@ data class ViewState(
     val cellSizeDp: Float = 0f,
     /** Turn of the chart on screen in degrees, clockwise. */
     val rotation: Float = 0f,
+    /** Palette index of the colour shown on its own, or -1 for all colours. */
+    val highlight: Int = -1,
+    /** Types of stitch hidden on the chart. */
+    val hiddenTypes: List<StitchFilter> = emptyList(),
 )
 
 /**

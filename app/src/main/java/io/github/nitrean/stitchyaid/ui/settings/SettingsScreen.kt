@@ -1,5 +1,6 @@
 package io.github.nitrean.stitchyaid.ui.settings
 
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BorderOuter
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocalParking
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -39,14 +42,19 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WavingHand
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,8 +64,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.nitrean.stitchyaid.StitchyApp
+import io.github.nitrean.stitchyaid.core.io.AutoBackup
 import io.github.nitrean.stitchyaid.core.io.Backup
 import io.github.nitrean.stitchyaid.core.plan.PlanStrategy
+import io.github.nitrean.stitchyaid.data.AppSettings
+import io.github.nitrean.stitchyaid.data.BackupPlace
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.app.MainPlace
 import io.github.nitrean.stitchyaid.ui.app.SettingsSection
@@ -128,7 +139,7 @@ private fun SectionList(vm: AppViewModel, shown: SettingsSection?, modifier: Mod
                 SettingsSection.SEEING -> "Words: ${s.textSize.label.lowercase()}" + if (s.highContrast) ", high contrast" else ""
                 SettingsSection.STITCHING -> s.defaultStrategy.label
                 SettingsSection.CHART -> "Lines, numbers and helpers"
-                SettingsSection.BACKUP -> lastBackupText(s.lastBackup)
+                SettingsSection.BACKUP -> if (s.autoBackup) autoBackupText(s) else lastBackupText(s.lastBackup)
                 SettingsSection.ABOUT -> "Free and open source"
             }
             Panel(
@@ -151,6 +162,12 @@ private fun SectionList(vm: AppViewModel, shown: SettingsSection?, modifier: Mod
 
 private fun lastBackupText(at: Long) = if (at == 0L) "Never saved" else "Saved " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(at))
 
+private fun autoBackupText(s: AppSettings) = when {
+    s.autoBackupProblem.isNotEmpty() -> "Automatic: needs a look"
+    s.autoBackupAt == 0L -> "Automatic"
+    else -> "Automatic, last " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(s.autoBackupAt))
+}
+
 @Composable
 private fun SectionPage(vm: AppViewModel, section: SettingsSection) {
     val s = vm.settings
@@ -172,6 +189,7 @@ private fun SectionPage(vm: AppViewModel, section: SettingsSection) {
                     SettingsSection.STITCHING -> {
                         Panel(Modifier.fillMaxWidth()) {
                             SwitchRow("Ask how to start", Icons.Filled.Flag, s.askHowToStart, s::changeAskHowToStart, help = "The first time you open a pattern")
+                            SwitchRow("Go straight back in", Icons.Filled.Restore, s.straightBack, s::changeStraightBack, help = "Open where you were, without asking")
                             SwitchRow("Keep the screen on", Icons.Filled.LightMode, s.keepScreenOn, s::changeKeepScreenOn)
                             SwitchRow("Buzz on each mark", Icons.Filled.Vibration, s.vibrate, s::changeVibrate)
                             SwitchRow("Panel on the left", Icons.Filled.VerticalSplit, s.panelLeft, s::changePanelLeft, help = "On an open foldable or tablet")
@@ -216,15 +234,57 @@ private val LINE_COLOURS = listOf("Usual" to 0, "Black" to 0x010101, "Blue" to 0
 private fun BackupPage(vm: AppViewModel) {
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(Backup.MIME)) { uri -> if (uri != null) vm.backups.writeBackup(uri) }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.importing.importFile(uri) }
+    AutoBackupPanel(vm)
     Panel(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(lastBackupText(vm.settings.lastBackup), style = MaterialTheme.typography.titleMedium)
-            Text("One file with every pattern, your progress, notes and photos. Keep it safe, or open it on another phone or tablet to carry on there.", style = MaterialTheme.typography.bodyLarge)
+            Text("Your own backup", style = MaterialTheme.typography.titleMedium)
+            Text(lastBackupText(vm.settings.lastBackup), style = MaterialTheme.typography.bodyLarge)
+            Text("One file with every pattern, your progress, notes, photos, sewing box and settings. Keep it safe, or open it on another phone or tablet to carry on there.", style = MaterialTheme.typography.bodyLarge)
             LabelButton("Save a backup", Icons.Filled.Save, { saveBackup.launch(vm.backups.backupName()) }, modifier = Modifier.fillMaxWidth())
             LabelButton("Open a backup", Icons.Filled.FolderOpen, { openBackup.launch(arrayOf("*/*")) }, outlined = true, modifier = Modifier.fillMaxWidth())
         }
     }
 }
+
+/** The backup that makes itself: on or off, where it goes, and putting one back. */
+@Composable
+private fun AutoBackupPanel(vm: AppViewModel) {
+    val s = vm.settings
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree -> if (tree != null) vm.backups.pickAutoFolder(tree) }
+    var choosing by remember { mutableStateOf(false) }
+    val place by produceState<BackupPlace?>(null, s.backupFolder) { value = vm.backups.autoPlace() }
+    val saved by produceState(emptyList<AutoBackup.Saved<Uri>>(), s.autoBackupAt, s.backupFolder) { value = vm.backups.autoSaved() }
+    Panel(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SwitchRow("Automatic backup", Icons.Filled.Backup, s.autoBackup, vm.backups::turnAuto, help = "Every day you stitch, after you leave the app")
+            if (s.autoBackup) {
+                place?.let { p ->
+                    val last = if (s.autoBackupAt == 0L) "None yet." else "Last: ${dayAndTime(s.autoBackupAt)}."
+                    Text("$last Saved in ${p.label}.", style = MaterialTheme.typography.bodyLarge)
+                    if (!p.outlivesApp) Text("These go when Needlework is removed. Pick a folder to keep them safe.", style = MaterialTheme.typography.bodyLarge)
+                }
+                if (s.autoBackupProblem.isNotEmpty()) Text(s.autoBackupProblem, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+                LabelButton("Pick another folder", Icons.Filled.FolderOpen, {
+                    runCatching { pickFolder.launch(null) }.onFailure { vm.messages.tell("Can't pick a folder", "This device has no app to pick folders with.") }
+                }, outlined = true, modifier = Modifier.fillMaxWidth())
+            }
+            if (saved.isNotEmpty()) LabelButton("Put back an automatic backup", Icons.Filled.Restore, { choosing = true }, outlined = true, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (choosing) AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("Which one?", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Your stitches since then are kept.", style = MaterialTheme.typography.bodyLarge)
+                for (b in saved) LabelButton(dayAndTime(b.at), null, { choosing = false; vm.importing.importFile(b.ref) }, outlined = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { LabelButton("Close", null, { choosing = false }) },
+    )
+}
+
+private fun dayAndTime(at: Long): String = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 
 /** Shows which build is installed and checks GitHub for a newer one when tapped. */
 @Composable

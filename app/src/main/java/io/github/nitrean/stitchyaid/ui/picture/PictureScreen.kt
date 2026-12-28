@@ -66,7 +66,6 @@ import io.github.nitrean.stitchyaid.core.image.NormRect
 import io.github.nitrean.stitchyaid.ui.AppViewModel
 import io.github.nitrean.stitchyaid.ui.common.AppScaffold
 import io.github.nitrean.stitchyaid.ui.common.BigButton
-import io.github.nitrean.stitchyaid.ui.common.ConfirmDialog
 import io.github.nitrean.stitchyaid.ui.common.FullScreenPreview
 import io.github.nitrean.stitchyaid.ui.common.LabelButton
 import io.github.nitrean.stitchyaid.ui.common.PageTabs
@@ -81,13 +80,11 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun PictureScreen(vm: AppViewModel, session: PictureSession) {
-    var leaving by remember { mutableStateOf(false) }
-    val back = { if (session.canUndo) leaving = true else vm.nav.back() }
-    BackHandler(enabled = session.canUndo) { leaving = true }
+    BackHandler(onBack = vm.pictures::leave)
 
     AppScaffold(
         title = "My photo",
-        onBack = back,
+        onBack = vm.pictures::leave,
         actions = { if (session.canUndo) TopBarButton("Undo", Icons.AutoMirrored.Filled.Undo, session::undo) },
     ) {
         if (session.pictureSize.first == 0) {
@@ -101,14 +98,6 @@ fun PictureScreen(vm: AppViewModel, session: PictureSession) {
             panelShare = 0.55f,
         )
     }
-    if (leaving) ConfirmDialog(
-        title = "Leave without making the pattern?",
-        text = "Your changes to this picture are not kept. The picture itself stays on your device.",
-        confirmText = "Leave", cancelText = "Stay here",
-        onConfirm = { leaving = false; vm.nav.back() },
-        onCancel = { leaving = false },
-        dangerous = true,
-    )
 }
 
 @Composable

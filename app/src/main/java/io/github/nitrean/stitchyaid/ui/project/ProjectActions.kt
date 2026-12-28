@@ -7,6 +7,7 @@ import io.github.nitrean.stitchyaid.core.model.Project
 import io.github.nitrean.stitchyaid.ui.app.AppServices
 import io.github.nitrean.stitchyaid.ui.app.Notice
 import io.github.nitrean.stitchyaid.ui.chart.StitchingController
+import java.io.IOException
 import kotlinx.coroutines.launch
 
 /** What can be done to a pattern from its page: its goal, progress photos, and deleting it. */
@@ -41,17 +42,14 @@ class ProjectActions(private val s: AppServices, private val stitching: Stitchin
 
     // ---- Progress photos ----------------------------------------------------
 
-    private var photoFor: String? = null
-
     /** A file for the camera app to save a progress photo of [projectId] in. */
-    fun newProgressPhotoUri(projectId: String): Uri {
-        photoFor = projectId
-        return files.newCameraUri()
-    }
+    fun newProgressPhotoUri(projectId: String): Uri = files.newCameraUri(PHOTO_OF + projectId)
+
+    /** The project that is waiting for the camera app's photo, or null. */
+    val photoFor: String? get() = files.waitingFor?.takeIf { it.startsWith(PHOTO_OF) }?.removePrefix(PHOTO_OF)
 
     fun progressPhotoTaken(ok: Boolean) {
         val id = photoFor ?: return
-        photoFor = null
         scope.launch {
             val bytes = files.takeCameraPhoto(ok)
             if (bytes != null) addPhotoBytes(id, bytes)
@@ -77,6 +75,8 @@ class ProjectActions(private val s: AppServices, private val stitching: Stitchin
                 return
             }
             changeProject(projectId) { it.copy(photos = it.photos + ProgressPhoto(name, now), updatedAt = now) }
+        } catch (e: IOException) {
+            s.tellNoRoom()
         } finally {
             messages.busyText = null
         }
@@ -90,5 +90,10 @@ class ProjectActions(private val s: AppServices, private val stitching: Stitchin
     /** Changes a project that may also be open in the Stitcher, keeping both copies the same. */
     private fun changeProject(id: String, change: (Project) -> Project) {
         if (stitching.isOpen(id)) stitching.changeOpenProject(change) else store.update(id, change)
+    }
+
+    private companion object {
+        /** Before the project's id, as what a camera photo is for. */
+        const val PHOTO_OF = "project:"
     }
 }

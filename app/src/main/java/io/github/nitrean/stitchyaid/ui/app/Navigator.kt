@@ -1,7 +1,10 @@
 package io.github.nitrean.stitchyaid.ui.app
 
 import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /** The screens of the app. The back stack always starts with [Home]. */
 sealed interface Screen {
@@ -36,9 +39,14 @@ enum class SettingsSection(val label: String) {
 /** The four places in the bar at the bottom (or down the side on a wide screen). */
 enum class MainPlace(val label: String) { PATTERNS("Patterns"), ADD("Add"), THREADS("Threads"), SETTINGS("Settings") }
 
+/** What the person was last working on: a pattern (in the Stitcher, or being fixed), or unfinished work, by its id. */
+data class LastSession(val kind: Kind, val id: String) {
+    enum class Kind { STITCHING, FIXING, PHOTO, SCAN }
+}
+
 /**
- * The back stack, and nothing else: which screen is showing and how to go back. The app reopens on
- * the screen it was last on. Whoever owns a screen's state is told when it is left ([onLeaving]),
+ * The back stack, and what was last on it: which screen is showing, how to go back, the last
+ * [session] to offer again, and the [lastScreen] for when Android closed the app in the background. Whoever owns a screen's state is told when it is left ([onLeaving]),
  * so it can save and close.
  */
 class Navigator(private val prefs: SharedPreferences) {
@@ -118,22 +126,43 @@ class Navigator(private val prefs: SharedPreferences) {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
 
-    /** The screen the app was on when it was last closed, as saved by [remember]. */
+    /** The last thing worked on; just looking round the app doesn't change it. */
+    var session by mutableStateOf(readSession())
+        private set
+
+    /** Work on [id] has started or was taken up again. */
+    fun working(kind: LastSession.Kind, id: String) {
+        session = LastSession(kind, id)
+        prefs.edit().putString(KEY_SESSION, "$kind:$id").apply()
+        remember(current)
+    }
+
+    private fun readSession(): LastSession? {
+        val saved = prefs.getString(KEY_SESSION, null) ?: return null
+        val kind = LastSession.Kind.entries.firstOrNull { saved.startsWith("$it:") } ?: return null
+        return LastSession(kind, saved.substringAfter(':'))
+    }
+
+    /** The screen the app was on when it was last closed, as saved by [remember]. [IN_SESSION] is that of the last [session]. */
     val lastScreen: String? get() = prefs.getString(KEY_SCREEN, null)
 
     private fun remember(screen: Screen) {
         val value = when (screen) {
-            Screen.Home, Screen.Add, Screen.Scan, Screen.Picture -> "home"
+            Screen.Home, Screen.Add -> "home"
+            // Without a picture yet there is nothing to go back to.
+            Screen.Picture -> if (session?.kind == LastSession.Kind.PHOTO) IN_SESSION else "home"
+            Screen.Scan -> if (session?.kind == LastSession.Kind.SCAN) IN_SESSION else "home"
             is Screen.Settings -> "settings"
             is Screen.Library -> "library"
             is Screen.Project -> "project:${screen.projectId}"
-            is Screen.Chart -> "chart:${screen.projectId}"
-            is Screen.Edit -> "project:${screen.projectId}"
+            is Screen.Chart, is Screen.Edit -> IN_SESSION
         }
         prefs.edit().putString(KEY_SCREEN, value).apply()
     }
 
-    private companion object {
-        const val KEY_SCREEN = "screen"
+    companion object {
+        const val IN_SESSION = "session"
+        private const val KEY_SCREEN = "screen"
+        private const val KEY_SESSION = "session"
     }
 }

@@ -28,7 +28,7 @@ object PatternEditor {
         fabricCount: Int = this.fabricCount,
     ) = Pattern(title, width, height, palette, cells, partials, backstitches, knots, designer, fabricCount, fabricColor, notes)
 
-    private fun Project.withPattern(p: Pattern, now: Long) = copy(pattern = p, updatedAt = now)
+    private fun Project.withPattern(p: Pattern, now: Long) = copy(pattern = p, updatedAt = now, editedAt = now)
 
     fun rename(project: Project, title: String, now: Long): Project =
         project.withPattern(project.pattern.with(title = title.trim().ifBlank { project.pattern.title }), now)
@@ -89,7 +89,8 @@ object PatternEditor {
             knots = p.knots.map { it.copy(color = map(it.color)) },
         )
         val last = if (project.lastColor >= 0) map(project.lastColor) else project.lastColor
-        return project.withPattern(pattern, now).copy(lastColor = last, plan = project.plan.copy(focus = null, skipped = emptyList()))
+        // The colours after [from] have moved up in the key, so a colour shown on its own would be another one.
+        return project.withPattern(pattern, now).copy(lastColor = last, view = project.view.copy(highlight = -1), plan = project.plan.copy(focus = null, skipped = emptyList()))
     }
 
     /**
@@ -253,6 +254,7 @@ object PatternEditor {
             recentCells = project.recentCells.mapNotNull { cellMap.getOrNull(it)?.takeIf { n -> n >= 0 } },
             chartNotes = notes,
             plan = plan,
+            layoutAt = now,
             view = io.github.nitrean.stitchyaid.core.model.ViewState(rotation = project.view.rotation),
         )
     }
@@ -297,6 +299,7 @@ object PatternEditor {
             recentCells = project.recentCells.filter { it in p.cells.indices }.map { cellMap(it) },
             chartNotes = notes,
             plan = plan,
+            layoutAt = now,
         )
     }
 

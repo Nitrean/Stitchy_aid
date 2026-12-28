@@ -7,7 +7,7 @@ import java.util.UUID
 /** What happened when a file was imported. Every message is plain language. */
 sealed interface ImportResult {
     data class Success(val project: Project) : ImportResult
-    /** A Needlework backup or saved project: merged with what's here, keeping the newer progress. */
+    /** A Needlework backup or saved project: put together with what's here, keeping the progress of both. */
     data class Restore(val backup: Backup.Contents) : ImportResult
     /** A picture or PDF of a pattern: it opens in the pattern scanner, which reads the chart. */
     data class OpenInScanner(val kind: FileKind) : ImportResult
@@ -76,7 +76,7 @@ object PatternImporter {
                 FileKind.STITCHY_PROJECT -> {
                     // Keeps its id, so opening the same project saved on another device updates it instead of adding a copy.
                     val p = ProjectCodec.decode(bytes.toString(Charsets.UTF_8))
-                    ImportResult.Restore(Backup.Contents(listOf(p.copy(deletedAt = null)), emptyMap(), now))
+                    ImportResult.Restore(Backup.Contents(listOf(p.copy(deletedAt = null)), now))
                 }
                 FileKind.BACKUP -> ImportResult.Restore(Backup.read(bytes))
                 FileKind.IMAGE, FileKind.PDF -> ImportResult.OpenInScanner(kind)

@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        viewModel.open(comingBack = savedInstanceState != null)
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
             StitchyTheme(viewModel.settings) {
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         viewModel.stitching.setForeground(false)
-        viewModel.saveNow()
+        viewModel.left()
     }
 
     /** A file opened with or shared to Needlework from another app. */
